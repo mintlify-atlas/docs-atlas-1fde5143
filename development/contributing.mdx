@@ -1,0 +1,259 @@
+---
+title: "Contributing"
+description: Guidelines for contributing code, bug reports, and improvements to Ascender
+---
+
+Ascender is built on top of [AWX](https://github.com/ansible/awx) and welcomes community contributions. This page covers how to report issues, set up a development workflow, meet code style requirements, run the test suite, and submit a pull request.
+
+## Reporting issues
+
+If you are experiencing a bug or have an idea for an improvement, open a GitHub issue at [https://github.com/ctrliq/ascender/issues](https://github.com/ctrliq/ascender/issues).
+
+When filing a bug report, include:
+
+- A clear description of the problem and the expected behavior
+- Steps to reproduce the issue
+- The Ascender version and deployment method (Docker, kind, minikube, or installer)
+- Relevant logs or error messages
+
+## Development workflow
+
+<Steps>
+  <Step title="Set up your development environment">
+    Follow the [Development Setup](/development/setup) guide to get a local Ascender environment running with Docker, kind, or minikube.
+  </Step>
+
+  <Step title="Fork and clone the repository">
+    Fork [ctrliq/ascender](https://github.com/ctrliq/ascender) on GitHub, then clone your fork:
+
+    ```bash
+    git clone git@github.com:<your-username>/ascender.git
+    cd ascender
+    ```
+
+    Add the upstream remote so you can keep your fork in sync:
+
+    ```bash
+    git remote add upstream git@github.com:ctrliq/ascender.git
+    ```
+  </Step>
+
+  <Step title="Create a feature branch">
+    Always work on a dedicated branch rather than committing directly to `main`:
+
+    ```bash
+    git checkout -b my-feature-branch
+    ```
+  </Step>
+
+  <Step title="Make your changes">
+    Implement your fix or feature. Keep commits focused and logically grouped.
+  </Step>
+
+  <Step title="Run linting and tests">
+    Verify your changes pass all checks before pushing. See [Code style / linting](#code-style--linting) and [Running the test suite](#running-the-test-suite) below.
+  </Step>
+
+  <Step title="Sign off your commits">
+    All commits must include a DCO sign-off. See [DCO sign-off requirement](#dco-sign-off-requirement) below.
+
+    ```bash
+    git commit --signoff -m "fix: correct API response for inactive users"
+    ```
+  </Step>
+
+  <Step title="Push and open a pull request">
+    ```bash
+    git push origin my-feature-branch
+    ```
+
+    Then open a pull request against the `main` branch of `ctrliq/ascender`. See [Submitting pull requests](#submitting-pull-requests) for guidance.
+  </Step>
+</Steps>
+
+## Code style / linting
+
+Ascender enforces code style using `black` (Python formatting), `flake8` (Python linting), `yamllint` (YAML linting), and ESLint/Prettier (UI).
+
+### Backend
+
+Run all backend linting checks at once:
+
+```bash
+make api-lint
+```
+
+This runs `black --check`, `flake8 awx`, and `yamllint -s .`.
+
+To auto-format Python code with `black`:
+
+```bash
+make check
+```
+
+Individual tools:
+
+```bash
+# Python formatting (auto-fix)
+black awx awxkit awx_collection
+
+# Python linting
+flake8 awx
+
+# YAML linting
+yamllint -s .
+```
+
+### UI
+
+```bash
+# Run ESLint and Prettier checks
+make ui-lint
+```
+
+<Tip>
+  A pre-commit hook is installed automatically when you run `make docker-compose-sources`. It runs `pre-commit.sh` before each commit to catch style issues early.
+</Tip>
+
+## Running the test suite
+
+### Backend tests
+
+Run the full API test suite in parallel:
+
+```bash
+make test
+```
+
+Run without parallel execution (slower but more reliable in constrained environments):
+
+```bash
+make test-serial
+```
+
+Run with limited parallelism:
+
+```bash
+make test-safe
+```
+
+Run unit tests only (faster, skips functional tests):
+
+```bash
+make test_unit
+```
+
+Run with coverage reporting:
+
+```bash
+make test_coverage
+
+# Generate HTML coverage report into htmlcov/
+make coverage_html
+```
+
+### Backend tests inside Docker
+
+If you are using the Docker Compose environment:
+
+<Steps>
+  <Step title="Start the containers">
+    ```bash
+    ~/start_containers.sh
+    ```
+  </Step>
+  <Step title="Enter the AWX container">
+    ```bash
+    docker exec -it tools_awx_1 /bin/bash
+    ```
+  </Step>
+  <Step title="Run the tests">
+    ```bash
+    cd tools/docker-compose
+    ./start_tests.sh test_coverage
+    ```
+  </Step>
+</Steps>
+
+### UI tests
+
+```bash
+make ui-test
+```
+
+### Ansible collection tests
+
+```bash
+# Unit tests for the AWX collection
+make test_collection
+
+# Sanity checks
+make test_collection_sanity
+```
+
+### Package updates
+
+**Backend Python packages** — when updating packages for CVE remediation:
+
+1. Check out the `main` branch and create a new branch for the changes.
+2. Start the containers with `~/start_containers.sh`.
+3. Enter the web container: `docker exec -it tools_awx_1 /bin/bash`
+4. Navigate to the `requirements` directory and update `requirements.in`.
+5. Run `./updates.sh run` inside the container to regenerate `requirements.txt`.
+6. Exit the container and check the `Makefile` for any required changes (e.g. `setuptools` version pins).
+7. Restart the containers and verify there are no fatal errors; run a UI regression test.
+
+**UI npm packages** — when updating packages for CVE remediation:
+
+1. Check out the `main` branch and create a new branch for the changes.
+2. Start the containers with `~/start_containers.sh`.
+3. Before starting the UI, log in to the web container, go to `awx/ui`, and update `package.json`.
+4. Run `npm audit fix` to check for cascading security fixes.
+5. Start the UI with `~/start_npm.sh` and check for startup errors; run regressions.
+6. Commit and open a pull request to `main`.
+
+## DCO sign-off requirement
+
+All commits must be signed off using `git commit --signoff` (or the short form `-s`). By signing off a commit you certify that you agree to the terms of the Developer Certificate of Origin (DCO) version 1.1:
+
+> By making a contribution to this project, I certify that:
+>
+> (a) The contribution was created in whole or in part by me and I have the right to submit it under the open source license indicated in the file; or
+>
+> (b) The contribution is based upon previous work that, to the best of my knowledge, is covered under an appropriate open source license and I have the right under that license to submit that work with modifications, whether created in whole or in part by me, under the same open source license (unless I am permitted to submit under a different license), as indicated in the file; or
+>
+> (c) The contribution was provided directly to me by some other person who certified (a), (b) or (c) and I have not modified it.
+>
+> (d) I understand and agree that this project and the contribution are public and that a record of the contribution (including all personal information I submit with it, including my sign-off) is maintained indefinitely and may be redistributed consistent with this project or the open source license(s) involved.
+
+The full DCO 1.1 text is available in [`DCO_1_1.md`](https://github.com/ctrliq/ascender/blob/main/DCO_1_1.md) in the repository root.
+
+<Warning>
+  Pull requests containing commits without a DCO sign-off will not be merged. Make sure every commit on your branch includes a `Signed-off-by` line.
+</Warning>
+
+To sign off a commit:
+
+```bash
+git commit --signoff -m "your commit message"
+```
+
+If you forgot to sign off previous commits, you can amend them:
+
+```bash
+# Amend the most recent commit
+git commit --amend --signoff
+
+# Sign off the last N commits (replace N with the count)
+git rebase --signoff HEAD~N
+```
+
+## Submitting pull requests
+
+- Target the `main` branch for all pull requests.
+- Keep pull requests focused on a single logical change. Large PRs are harder to review and slower to merge.
+- Provide a clear description of what the change does and why it is needed.
+- Reference any related GitHub issues using `Fixes #<issue-number>` or `Closes #<issue-number>`.
+- Ensure all CI checks pass before requesting review.
+- All commits must include a DCO sign-off (see above).
+- Be responsive to review feedback. Unresponsive PRs may be closed after a period of inactivity.

@@ -1,80 +1,198 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quick Start"
+description: Getting your first Ansible job running in Ascender
 ---
 
-## Get started in three steps
+This guide walks you through the five resources you need to launch an Ansible playbook with Ascender: a Project, an Inventory, a Credential, a Job Template, and the job itself.
 
-Get your documentation site running locally and make your first customization.
+<Note>
+  Ascender exposes a full REST API at `/api/v2/`. Every action in the web UI has an equivalent API call — the endpoints are referenced throughout this guide.
+</Note>
 
-### Step 1: Set up your local environment
+<Steps>
+  <Step title="Log in to the web UI">
+    Open your Ascender host in a browser. The default username is **admin**. The password is printed in the container logs the first time the stack starts:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```text
+    tools_awx_1 | Admin password: vHwSodfHzdssZwQduUrAYMn
+    ```
 
-### Step 2: Deploy your changes
+    Enter your credentials on the login screen and click **Sign In**. After logging in you land on the Dashboard, which shows a summary of recent jobs and resources.
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    <Note>
+      If you changed the admin password after first boot, use your updated password — the log will still show the original randomly-generated value.
+    </Note>
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Create a Project">
+    A Project is a collection of Ansible playbooks, usually imported from a source control system such as Git.
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    1. Go to **Resources → Projects** in the left sidebar.
+    2. Click **Add**.
+    3. Fill in the required fields:
+       - **Name** — a descriptive label for this project.
+       - **Source Control Type** — select **Git** (or **Subversion** / **Archive** as appropriate).
+       - **Source Control URL** — the HTTPS or SSH URL of your repository, for example `https://github.com/my-org/my-playbooks.git`.
+    4. Click **Save**. Ascender immediately queues a **Project Update** to clone the repository.
 
-### Step 3: Go live
+    The project sync runs `ansible-playbook` internally using an SCM module. Once the sync completes the status indicator turns green.
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    **API equivalent:**
+
+    ```bash
+    POST /api/v2/projects/
+    {
+      "name": "My Playbooks",
+      "scm_type": "git",
+      "scm_url": "https://github.com/my-org/my-playbooks.git"
+    }
+    ```
+
+    <Tip>
+      Enable **Update Revision on Launch** on the project so that each job run pulls the latest commit automatically.
+    </Tip>
+  </Step>
+
+  <Step title="Create an Inventory">
+    An Inventory defines the hosts your playbook runs against. You can add hosts manually or sync them from an external source.
+
+    1. Go to **Resources → Inventories**.
+    2. Click **Add → Add Inventory**.
+    3. Give the inventory a **Name** and click **Save**.
+    4. Open the inventory and go to the **Hosts** tab.
+    5. Click **Add** and enter each host's name or IP address.
+
+    **API equivalent:**
+
+    ```bash
+    POST /api/v2/inventories/
+    {
+      "name": "Production Servers",
+      "organization": 1
+    }
+
+    POST /api/v2/inventories/1/hosts/
+    {
+      "name": "web01.example.com"
+    }
+    ```
+
+    <Note>
+      Ascender also supports **dynamic inventories** that sync host data from cloud providers, SCM files, and other external sources via `/api/v2/inventory_sources/`. See [Inventories](/features/inventories) for details.
+    </Note>
+  </Step>
+
+  <Step title="Add a Credential">
+    Credentials store authentication data that Ascender injects into `ansible-playbook` at runtime — SSH keys, passwords, Vault passwords, and cloud API tokens are all supported.
+
+    1. Go to **Resources → Credentials**.
+    2. Click **Add**.
+    3. Choose a **Credential Type**:
+       - **Machine** — for SSH username/password or private key authentication to target hosts.
+       - **Source Control** — for authenticating to private Git repositories.
+       - **Vault** — for Ansible Vault passwords.
+       - Cloud types (**Amazon Web Services**, **Google Compute Engine**, etc.) inject the relevant environment variables (`AWS_ACCESS_KEY_ID`, `GCE_EMAIL`, etc.).
+    4. Fill in the type-specific fields and click **Save**. Sensitive values are encrypted at rest and never returned in plain text by the API.
+
+    **API equivalent (Machine credential with SSH key):**
+
+    ```bash
+    POST /api/v2/credentials/
+    {
+      "name": "Web Servers SSH Key",
+      "credential_type": 1,
+      "inputs": {
+        "username": "deploy",
+        "ssh_key_data": "-----BEGIN OPENSSH PRIVATE KEY-----\n..."
+      }
+    }
+    ```
+
+    <Tip>
+      A single Job Template can use multiple credentials as long as each credential is a different type. For example, you can attach one SSH credential and one AWS credential to the same template.
+    </Tip>
+  </Step>
+
+  <Step title="Create a Job Template">
+    A Job Template is the definition of a playbook run. It links your Project, Inventory, and Credential together and maps to a specific `.yml` playbook file in the project.
+
+    1. Go to **Resources → Templates**.
+    2. Click **Add → Add Job Template**.
+    3. Fill in the fields:
+       - **Name** — a label for this template.
+       - **Job Type** — **Run** for a standard playbook execution, or **Check** for a dry run.
+       - **Inventory** — select the inventory created in step 3.
+       - **Project** — select the project created in step 2. Once selected, the **Playbook** dropdown populates with `.yml` files from the synced repository.
+       - **Playbook** — choose the playbook file to run (for example, `site.yml`).
+       - **Credentials** — add the credential created in step 4.
+    4. Set additional `ansible-playbook` arguments as needed: verbosity, forks, limit, extra variables, and tags are all configurable.
+    5. Click **Save**.
+
+    **API equivalent:**
+
+    ```bash
+    POST /api/v2/job_templates/
+    {
+      "name": "Deploy Web Application",
+      "job_type": "run",
+      "inventory": 1,
+      "project": 1,
+      "playbook": "site.yml",
+      "credentials": [1]
+    }
+    ```
+  </Step>
+
+  <Step title="Launch the job and view results">
+    With the Job Template saved you can launch it immediately.
+
+    1. From **Resources → Templates**, find your template and click the **Launch** button (rocket icon).
+    2. If the template has **prompt on launch** fields configured, a dialog appears to let you override inventory, credentials, extra variables, or other settings for this specific run.
+    3. Confirm and click **Launch**.
+
+    Ascender spawns an actual `ansible-playbook` process in an Execution Environment container. The **Jobs** detail view streams output in real time as each task completes across your hosts.
+
+    **API equivalent:**
+
+    ```bash
+    POST /api/v2/job_templates/1/launch/
+    {}
+    ```
+
+    The response includes the new job's `id`. Poll its status at:
+
+    ```bash
+    GET /api/v2/jobs/1/
+    ```
+
+    Key fields in the response:
+
+    | Field | Description |
+    |---|---|
+    | `status` | `pending`, `waiting`, `running`, `successful`, `failed`, `canceled` |
+    | `started` | ISO 8601 timestamp when the job began |
+    | `finished` | ISO 8601 timestamp when the job ended |
+    | `result_stdout` | Full playbook output captured from the process |
+
+    <Note>
+      Job events are streamed via the Ascender callback plugin applied to every `ansible-playbook` process. The web UI consumes these events to display live task-by-task results without polling the full output.
+    </Note>
+  </Step>
+</Steps>
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Key Concepts" icon="book" href="/concepts">
+    Understand how Projects, Inventories, Credentials, and Workflows fit together
+  </Card>
+  <Card title="Job Templates" icon="play" href="/features/job-templates">
+    Learn about surveys, prompt-on-launch, and extra variables
+  </Card>
+  <Card title="Inventories" icon="server" href="/features/inventories">
+    Set up dynamic inventory sources from AWS, GCE, and other providers
+  </Card>
+  <Card title="Workflows" icon="diagram-project" href="/features/workflows">
+    Chain multiple job templates into conditional pipelines
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

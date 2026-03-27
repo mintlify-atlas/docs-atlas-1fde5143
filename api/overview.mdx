@@ -1,0 +1,324 @@
+---
+title: "API Overview"
+description: Reference for Ascender's REST API v2 — all automation resources available over HTTP
+---
+
+Ascender exposes a REST API at `/api/v2/`. All resources are accessible over HTTP and return JSON. The current and only supported version is **v2**.
+
+## Base URL
+
+```
+https://{host}/api/v2/
+```
+
+All requests and responses use `Content-Type: application/json`.
+
+## Browsable API
+
+The API is fully browsable in any web browser. Navigating to `/api/v2/` in a browser renders an HTML interface where you can explore resources, view schema information, and make test requests while authenticated via session.
+
+## OpenAPI and Swagger
+
+Machine-readable API specifications are available at:
+
+| URL | Format |
+|-----|--------|
+| `/api/swagger/` | Swagger UI (interactive) |
+| `/api/redoc/` | ReDoc (reference) |
+| `/api/schema/` | Raw OpenAPI JSON schema |
+
+## Resource endpoints
+
+The following endpoints are available under `/api/v2/`.
+
+### System
+
+<Columns cols={2}>
+  <Card title="/api/v2/ping/" icon="heart-pulse">
+    Health check. Returns instance info, cluster node status, and version. No authentication required.
+  </Card>
+  <Card title="/api/v2/config/" icon="gear">
+    System configuration including license info, version, time zone, and analytics status. Requires authentication.
+  </Card>
+  <Card title="/api/v2/metrics/" icon="chart-line">
+    Prometheus-compatible metrics endpoint for monitoring Ascender instances and job activity.
+  </Card>
+  <Card title="/api/v2/settings/" icon="sliders">
+    Runtime configuration settings organized by category (authentication, jobs, system, etc.).
+  </Card>
+</Columns>
+
+### Identity and access
+
+<Columns cols={2}>
+  <Card title="/api/v2/organizations/" icon="building">
+    Top-level grouping of all Ascender resources including users, teams, projects, and inventories.
+  </Card>
+  <Card title="/api/v2/users/" icon="user">
+    User accounts and their associated tokens, roles, and personal access tokens.
+  </Card>
+  <Card title="/api/v2/teams/" icon="users">
+    Groups of users within an organization, used for role assignment.
+  </Card>
+  <Card title="/api/v2/credentials/" icon="key">
+    Machine, cloud, vault, SCM, and other credential types used by jobs.
+  </Card>
+  <Card title="/api/v2/credential_types/" icon="tag">
+    Custom and built-in credential type definitions.
+  </Card>
+  <Card title="/api/v2/roles/" icon="shield">
+    RBAC role assignments across all resource types.
+  </Card>
+</Columns>
+
+### Automation
+
+<Columns cols={2}>
+  <Card title="/api/v2/job_templates/" icon="file-code">
+    Reusable job definitions combining a project, playbook, inventory, and credentials.
+  </Card>
+  <Card title="/api/v2/jobs/" icon="play">
+    Individual job runs launched from job templates or ad hoc commands.
+  </Card>
+  <Card title="/api/v2/workflow_job_templates/" icon="diagram-project">
+    Multi-step automation workflows linking job templates in a directed graph.
+  </Card>
+  <Card title="/api/v2/workflow_jobs/" icon="circle-nodes">
+    Instances of executed workflow job templates.
+  </Card>
+  <Card title="/api/v2/schedules/" icon="calendar">
+    Recurring schedules for job templates, workflow job templates, and inventory updates.
+  </Card>
+  <Card title="/api/v2/ad_hoc_commands/" icon="terminal">
+    One-off Ansible module executions against an inventory without a playbook.
+  </Card>
+</Columns>
+
+### Infrastructure
+
+<Columns cols={2}>
+  <Card title="/api/v2/inventories/" icon="server">
+    Host and group collections used as targets for automation jobs.
+  </Card>
+  <Card title="/api/v2/hosts/" icon="computer">
+    Individual managed hosts within an inventory.
+  </Card>
+  <Card title="/api/v2/groups/" icon="layer-group">
+    Named groupings of hosts within an inventory.
+  </Card>
+  <Card title="/api/v2/inventory_sources/" icon="cloud">
+    Dynamic inventory sync configurations (AWS, Azure, GCP, VMware, etc.).
+  </Card>
+  <Card title="/api/v2/projects/" icon="folder-open">
+    SCM-backed Ansible project repositories (Git, SVN, etc.).
+  </Card>
+  <Card title="/api/v2/execution_environments/" icon="box">
+    Container image definitions for isolated job execution environments.
+  </Card>
+</Columns>
+
+### Cluster
+
+<Columns cols={2}>
+  <Card title="/api/v2/instances/" icon="microchip">
+    Individual Ascender cluster nodes, their capacity, and health status.
+  </Card>
+  <Card title="/api/v2/instance_groups/" icon="network-wired">
+    Named pools of execution instances used for capacity routing.
+  </Card>
+</Columns>
+
+### Notifications and observability
+
+<Columns cols={2}>
+  <Card title="/api/v2/notification_templates/" icon="bell">
+    Notification configurations (email, Slack, PagerDuty, webhook, etc.).
+  </Card>
+  <Card title="/api/v2/activity_stream/" icon="list">
+    Audit log of all create, update, and delete operations across the system.
+  </Card>
+</Columns>
+
+### OAuth2
+
+<Columns cols={2}>
+  <Card title="/api/v2/applications/" icon="app-window">
+    OAuth2 application registrations used as the parent for access tokens.
+  </Card>
+  <Card title="/api/v2/tokens/" icon="ticket">
+    Personal access tokens and application-linked OAuth2 tokens.
+  </Card>
+</Columns>
+
+### Bulk operations
+
+<Columns cols={2}>
+  <Card title="/api/v2/bulk/job_launch/" icon="rocket">
+    Launch multiple jobs in a single request. Creates a workflow job containing all launched jobs as nodes.
+  </Card>
+  <Card title="/api/v2/bulk/host_create/" icon="plus">
+    Create multiple hosts in an inventory with a single request.
+  </Card>
+  <Card title="/api/v2/bulk/host_delete/" icon="trash">
+    Delete multiple hosts from an inventory with a single request.
+  </Card>
+</Columns>
+
+---
+
+## Pagination
+
+List endpoints return paginated results. Every list response includes the following top-level fields:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `count` | integer | Total number of objects matching the query |
+| `next` | string \| null | URL for the next page of results |
+| `previous` | string \| null | URL for the previous page of results |
+| `results` | array | Objects for the current page |
+
+Use the `page_size` query parameter to control how many results are returned per page (default: 25).
+
+```bash
+GET /api/v2/jobs/?page_size=50&page=2
+```
+
+## Filtering
+
+Most list endpoints support field-level filtering via query parameters. Append the field name as a query parameter to filter results:
+
+```bash
+# Filter jobs by status
+GET /api/v2/jobs/?status=successful
+
+# Filter job templates by name containing a string
+GET /api/v2/job_templates/?name__icontains=deploy
+```
+
+Common filter suffixes:
+
+| Suffix | Behavior |
+|--------|----------|
+| *(none)* | Exact match |
+| `__icontains` | Case-insensitive substring match |
+| `__startswith` | Starts with value |
+| `__gt` / `__lt` | Greater/less than (for numeric and date fields) |
+| `__isnull` | Match null or non-null values |
+
+## Ordering
+
+Use the `order_by` query parameter to sort results. Prefix with `-` for descending order:
+
+```bash
+# Order jobs by start time, newest first
+GET /api/v2/jobs/?order_by=-started
+
+# Order job templates alphabetically
+GET /api/v2/job_templates/?order_by=name
+```
+
+## Named URLs
+
+Starting from API v2, resources can be accessed using human-readable named URLs instead of numeric primary keys.
+
+For example, instead of:
+```
+/api/v2/hosts/2/
+```
+
+You can use:
+```
+/api/v2/hosts/host_name++inv_name++org_name/
+```
+
+The named URL identifier format for each resource is defined in `NAMED_URL_FORMATS`, available at `/api/v2/settings/named-url/`. A typical `NAMED_URL_FORMATS` response looks like this:
+
+```json
+{
+  "NAMED_URL_FORMATS": {
+    "job_templates": "<name>++<organization.name>",
+    "inventories": "<name>++<organization.name>",
+    "users": "<username>",
+    "hosts": "<name>++<inventory.name>++<organization.name>",
+    "credentials": "<name>++<credential_type.name>+<credential_type.kind>++<organization.name>",
+    "organizations": "<name>",
+    "projects": "<name>++<organization.name>",
+    "teams": "<name>++<organization.name>"
+  }
+}
+```
+
+Each resource object that supports named URLs also includes a `named_url` field in its detail response.
+
+<Note>
+Named URL identifiers use `++` as a delimiter between related resource fields. The `+` character within an identifier is escaped as `[+]`, and URL-reserved characters (`;/?:@=&[]`) must be percent-encoded.
+</Note>
+
+Related URLs work with named URLs as well. For example, if `/api/v2/job_templates/Deploy++Default/` is valid, then `/api/v2/job_templates/Deploy++Default/jobs/` is also valid.
+
+## Bulk API
+
+The Bulk API lets you perform multiple operations in a single HTTP request. This reduces round-trips and avoids overwhelming Ascender when performing many operations in rapid succession.
+
+### Bulk job launch
+
+`POST /api/v2/bulk/job_launch/` creates a workflow job that runs multiple job templates as nodes:
+
+```json
+{
+  "name": "Bulk Job Launch",
+  "jobs": [
+    {"unified_job_template": 7},
+    {"unified_job_template": 8},
+    {"unified_job_template": 9}
+  ]
+}
+```
+
+Promptable fields (inventory, credentials, limit) can be provided per job or at the top level:
+
+```json
+{
+  "name": "Bulk Job Launch",
+  "jobs": [
+    {"unified_job_template": 11, "limit": "kansas", "credentials": [1]},
+    {"unified_job_template": 12},
+    {"unified_job_template": 13}
+  ],
+  "inventory": 2,
+  "organization": 1
+}
+```
+
+<Warning>
+Users who are members of more than one organization must specify the `organization` field in a bulk job launch request. The maximum number of jobs per request is controlled by the `BULK_JOB_MAX_LAUNCH` setting.
+</Warning>
+
+### Bulk host create
+
+`POST /api/v2/bulk/host_create/` creates multiple hosts in a single request:
+
+```json
+{
+  "inventory": 1,
+  "hosts": [
+    {"name": "host1", "variables": "ansible_connection: local"},
+    {"name": "host2"},
+    {"name": "host3"}
+  ]
+}
+```
+
+The maximum number of hosts per request is controlled by `BULK_HOST_MAX_CREATE` (default: 100).
+
+### Bulk host delete
+
+`POST /api/v2/bulk/host_delete/` deletes multiple hosts by ID:
+
+```json
+{
+  "hosts": [3, 4, 5, 6, 7, 8]
+}
+```
+
+The maximum number of hosts per request is controlled by `BULK_HOST_MAX_DELETE` (default: 250).

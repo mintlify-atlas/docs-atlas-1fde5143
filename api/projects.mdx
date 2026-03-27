@@ -1,0 +1,245 @@
+---
+title: "Projects API"
+description: "Manage projects, trigger SCM syncs, and list available playbooks via the Ascender REST API."
+keywords: ["projects", "scm", "git", "playbooks", "project updates", "api"]
+---
+
+A project is a logical collection of Ansible playbooks stored in a version-controlled repository. Ascender syncs the repository to its local cache and makes the playbooks available for job templates.
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/projects/` | List all projects |
+| `POST` | `/api/v2/projects/` | Create a project |
+| `GET` | `/api/v2/projects/{id}/` | Retrieve a project |
+| `PATCH` | `/api/v2/projects/{id}/` | Partially update a project |
+| `PUT` | `/api/v2/projects/{id}/` | Replace a project |
+| `DELETE` | `/api/v2/projects/{id}/` | Delete a project |
+| `POST` | `/api/v2/projects/{id}/update/` | Trigger an SCM sync |
+| `GET` | `/api/v2/projects/{id}/project_updates/` | List past sync jobs |
+| `GET` | `/api/v2/projects/{id}/playbooks/` | List playbook files in the project |
+| `GET` | `/api/v2/projects/{id}/inventories/` | List inventories derived from this project |
+| `GET` | `/api/v2/projects/{id}/scm_inventory_sources/` | List SCM inventory sources |
+| `GET` | `/api/v2/projects/{id}/schedules/` | Manage schedules for auto-sync |
+| `GET` | `/api/v2/projects/{id}/teams/` | List teams with access |
+| `GET` | `/api/v2/projects/{id}/access_list/` | View access control list |
+| `GET` | `/api/v2/projects/{id}/object_roles/` | View object roles |
+| `GET/POST` | `/api/v2/projects/{id}/notification_templates_started/` | Notifications on sync start |
+| `GET/POST` | `/api/v2/projects/{id}/notification_templates_success/` | Notifications on sync success |
+| `GET/POST` | `/api/v2/projects/{id}/notification_templates_error/` | Notifications on sync failure |
+| `POST` | `/api/v2/projects/{id}/copy/` | Copy a project |
+
+### Project updates
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/project_updates/` | List all project sync jobs |
+| `GET` | `/api/v2/project_updates/{id}/` | Retrieve a specific sync job |
+| `DELETE` | `/api/v2/project_updates/{id}/` | Cancel a running sync job |
+
+## Request fields
+
+<ParamField body="name" type="string" required>
+  Name of the project. Must be unique within the organization.
+</ParamField>
+
+<ParamField body="description" type="string" default='""'>
+  Optional description.
+</ParamField>
+
+<ParamField body="organization" type="integer" required>
+  ID of the owning organization.
+</ParamField>
+
+<ParamField body="scm_type" type="string" required>
+  Source control type. One of `git`, `svn`, `insights`, or `archive`. Use an empty string `""` for a manual project (playbooks uploaded directly).
+</ParamField>
+
+<ParamField body="scm_url" type="string">
+  URL of the repository. Required when `scm_type` is `git`, `svn`, or `archive`.
+
+  Examples:
+  - `https://github.com/your-org/your-playbooks.git`
+  - `git@github.com:your-org/your-playbooks.git`
+</ParamField>
+
+<ParamField body="scm_branch" type="string" default='""'>
+  Branch, tag, or commit to checkout. Defaults to the repository's default branch when empty.
+</ParamField>
+
+<ParamField body="scm_refspec" type="string" default='""'>
+  Additional refspec to fetch from the remote, for example `refs/pull/*:refs/remotes/origin/pull/*`.
+</ParamField>
+
+<ParamField body="scm_clean" type="boolean" default="false">
+  Remove local modifications before each sync (equivalent to `git clean -x`).
+</ParamField>
+
+<ParamField body="scm_track_submodules" type="boolean" default="false">
+  Track and update git submodules on each sync.
+</ParamField>
+
+<ParamField body="scm_delete_on_update" type="boolean" default="false">
+  Delete the entire local project directory before each sync, forcing a full re-clone.
+</ParamField>
+
+<ParamField body="scm_update_on_launch" type="boolean" default="false">
+  Automatically sync the project before each job template launch.
+</ParamField>
+
+<ParamField body="scm_update_cache_timeout" type="integer" default="0">
+  Minimum age in seconds before `scm_update_on_launch` triggers a new sync.
+</ParamField>
+
+<ParamField body="credential" type="integer">
+  ID of the SCM credential used to authenticate with the repository.
+</ParamField>
+
+<ParamField body="default_environment" type="integer">
+  ID of the execution environment to use as the default for jobs that use this project.
+</ParamField>
+
+<ParamField body="allow_override" type="boolean" default="false">
+  Allow job templates to override the project's default `scm_branch`.
+</ParamField>
+
+<ParamField body="timeout" type="integer" default="0">
+  Maximum time in seconds for an SCM sync before it is cancelled. `0` means no limit.
+</ParamField>
+
+## Response fields
+
+<ResponseField name="id" type="integer" required>
+  Unique identifier.
+</ResponseField>
+
+<ResponseField name="type" type="string">
+  `project`.
+</ResponseField>
+
+<ResponseField name="url" type="string">
+  Canonical URL for this resource.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Project name.
+</ResponseField>
+
+<ResponseField name="scm_type" type="string">
+  Source control type.
+</ResponseField>
+
+<ResponseField name="scm_url" type="string">
+  Repository URL.
+</ResponseField>
+
+<ResponseField name="scm_branch" type="string">
+  Checked-out branch.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Sync status. One of `new`, `pending`, `waiting`, `running`, `successful`, `failed`, `error`, `canceled`, `never updated`, `ok`, `missing`.
+</ResponseField>
+
+<ResponseField name="last_updated" type="string">
+  ISO 8601 timestamp of the last successful sync.
+</ResponseField>
+
+<ResponseField name="last_update_failed" type="boolean">
+  Whether the most recent sync attempt failed.
+</ResponseField>
+
+<ResponseField name="local_path" type="string">
+  Server-side path where the project is checked out. Read-only.
+</ResponseField>
+
+<ResponseField name="related" type="object">
+  <Expandable title="properties">
+    <ResponseField name="update" type="string">URL to trigger an SCM sync.</ResponseField>
+    <ResponseField name="project_updates" type="string">URL to list sync history.</ResponseField>
+    <ResponseField name="playbooks" type="string">URL to list available playbooks.</ResponseField>
+    <ResponseField name="schedules" type="string">URL to manage schedules.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Examples
+
+### Create a Git project
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/projects/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Infrastructure Playbooks",
+    "organization": 1,
+    "scm_type": "git",
+    "scm_url": "https://github.com/your-org/infra-playbooks.git",
+    "scm_branch": "main",
+    "scm_clean": true,
+    "scm_update_on_launch": true,
+    "credential": 3
+  }'
+```
+
+```json response
+{
+  "id": 5,
+  "type": "project",
+  "url": "/api/v2/projects/5/",
+  "name": "Infrastructure Playbooks",
+  "scm_type": "git",
+  "scm_url": "https://github.com/your-org/infra-playbooks.git",
+  "scm_branch": "main",
+  "status": "never updated",
+  "last_updated": null,
+  "last_update_failed": false
+}
+```
+
+</CodeGroup>
+
+### Trigger an SCM sync
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/projects/5/update/ \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+A `202 Accepted` response indicates the sync job has been queued. Monitor progress at `/api/v2/project_updates/{id}/`.
+
+### List available playbooks
+
+After a successful sync, retrieve the playbook file list:
+
+```bash curl
+curl -s https://ascender.example.com/api/v2/projects/5/playbooks/ \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json response
+[
+  "site.yml",
+  "deploy.yml",
+  "roles/webserver/tasks/main.yml"
+]
+```
+
+### Schedule automatic syncs
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/projects/5/schedules/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Nightly Sync",
+    "rrule": "DTSTART:20240101T020000Z RRULE:FREQ=DAILY;INTERVAL=1"
+  }'
+```
+
+<Note>
+  Ascender syncs a project automatically before each job launch when `scm_update_on_launch` is `true`. Use `scm_update_cache_timeout` to avoid redundant syncs when many jobs start close together.
+</Note>

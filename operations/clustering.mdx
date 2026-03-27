@@ -1,0 +1,186 @@
+---
+title: "Clustering"
+description: Scale Ascender horizontally with multi-node control plane deployments
+---
+
+Ascender supports multi-node deployments where multiple control plane nodes share a single Postgres database and sit behind a load balancer. This lets you scale API capacity and job throughput horizontally without changing how users or automation consumers interact with the platform.
+
+## Architecture overview
+
+```text
+       ┌───────────────────────────┐
+       │      Load-balancer        │
+       │   (configured separately) │
+       └───┬───────────────────┬───┘
+           │   round robin API │
+           ▼       requests    ▼
+
+  Ascender Control               Ascender Control
+    Node 1                    Node 2
+┌──────────────┐           ┌──────────────┐
+│              │           │              │
+│ ┌──────────┐ │           │ ┌──────────┐ │
+│ │ awx-task │ │           │ │ awx-task │ │
+│ ├──────────┤ │           │ ├──────────┤ │
+│ │ awx-ee   │ │           │ │ awx-ee   │ │
+│ ├──────────┤ │           │ ├──────────┤ │
+│ │ awx-web  │ │           │ │ awx-web  │ │
+│ ├──────────┤ │           │ ├──────────┤ │
+│ │ valkey   │ │           │ │ valkey   │ │
+│ └──────────┘ │           │ └──────────┘ │
+│              │           │              │
+└──────────────┴─────┬─────┴──────────────┘
+                     │
+                     │
+               ┌─────▼─────┐
+               │ Postgres  │
+               │ database  │
+               └───────────┘
+```
+
+Each control node is **monolithic** — it contains all the services needed to handle API requests and run jobs. The load balancer distributes HTTP and WebSocket connections across nodes using round-robin or similar rules. All nodes read from and write to the same shared Postgres database.
+
+If any service on a node fails repeatedly in a short span of time, Ascender automatically places that node offline so the cluster can continue operating without it.
+
+## Node types
+
+| Type        | Availability        | Description                                                                            |
+| ----------- | ------------------- | -------------------------------------------------------------------------------------- |
+| `control`   | Ascender and AAP    | Control plane node. Handles API requests and dispatches jobs but does not run them.    |
+| `hybrid`    | AAP only            | Control plane node that can also run jobs directly.                                    |
+| `execution` | AAP only            | Dedicated job execution node. Does not serve API traffic.                              |
+| `hop`       | AAP only            | Routes Receptor traffic between control nodes and execution nodes.                     |
+
+<Note>
+  The upstream Ascender project supports only K8s deployments. AAP supports both VM-based and K8s deployments.
+</Note>
+
+`control` and `hybrid` nodes are otherwise identical at the software level. The distinction is enforced via the `type` field in the database, allowing operators to provision control nodes with less hardware and run a separate fleet of execution nodes for job workloads.
+
+## K8s container layout
+
+For Kubernetes deployments, each control plane node's background services are split into separate containers:
+
+| Container   | Services                                          |
+| ----------- | ------------------------------------------------- |
+| `awx-web`   | uwsgi, daphne, wsbroadcast, rsyslog               |
+| `awx-task`  | dispatcher, callback receiver                     |
+| `awx-ee`    | receptor                                          |
+| `valkey`    | valkey (in-process cache / message broker)        |
+
+## Scaling the cluster
+
+For **K8s deployments**, increase the number of replicas in the Ascender replica set. No reinstallation is required.
+
+When a new node comes online it registers itself in the database as a new `Instance`, expanding the cluster's total capacity automatically.
+
+<Tip>
+  Adding nodes to Instance Groups at the same time as scaling lets you direct the new capacity to specific workloads immediately. See [Instance Groups](/operations/instance-groups).
+</Tip>
+
+## Communication between nodes
+
+Nodes in a cluster communicate over three channels:
+
+| Channel             | Used by                       | Purpose                                              |
+| ------------------- | ----------------------------- | ---------------------------------------------------- |
+| WebSocket backplane | Control ↔ control             | Streaming job events to browser sessions             |
+| Receptor mesh       | Control ↔ control, execution, hop | Heartbeats, job submission to execution nodes    |
+| Postgres TCP/IP     | Control → database            | Read/write queries and `pg_notify` IPC               |
+
+### Receptor
+
+Receptor provides an overlay mesh network connecting all node types. Nodes connect to each other via persistent TCP/IP links. Once a node joins the mesh it is reachable from every other node, even those with no direct TCP link:
+
+```text
+node A <---TCP---> node B <---TCP---> node C
+```
+
+Node A is reachable from node C by routing traffic through node B's Receptor process. Receptor is used for periodic heartbeats and for submitting jobs to execution nodes.
+
+### WebSocket backplane
+
+The browser opens a WebSocket connection to whichever control node the load balancer routes it to. Job events, however, may be emitted by a *different* control node. To bridge this gap, each control node maintains persistent WebSocket connections to every other control node.
+
+```text
+┌────────┐
+│        │
+│browser │
+│        │
+└───┬────┘
+    │ websocket connection
+    │
+┌───▼─────┐            ┌─────────┐
+│ control │            │ control │
+│ node A  │◄───────────┤ node B  │
+└─────────┘  websocket └─────────┘
+             connection
+             (job event)
+```
+
+When a job event is produced on node B, node B broadcasts it to all other control nodes (because it cannot know which node the browser is connected to). Node A receives the event and forwards it to the connected browser. This backplane is managed by the `wsbroadcast` service.
+
+### Postgres
+
+Only control nodes need direct database access. Ascender uses Postgres's `pg_notify` system for inter-process communication within a node — for example, the task manager signals the dispatcher via `pg_notify` rather than a direct in-memory call.
+
+## Node health monitoring
+
+Node health is tracked by the `cluster_node_heartbeat` periodic task, which runs on each control node:
+
+<Steps>
+  <Step title="List registered instances">
+    The task fetches all `Instance` records from the database.
+  </Step>
+  <Step title="Inspect execution nodes">
+    For each execution node, a DB advisory lock ensures only one control node runs the inspection at a time. `last_seen` is updated from Receptor's advertisement heartbeat. `receptorctl status` gathers hardware and version data, which is used to calculate that node's job capacity.
+  </Step>
+  <Step title="Detect lost nodes">
+    A node is considered lost when its `last_seen` timestamp is older than the grace period:
+
+    ```text
+    grace_period = CLUSTER_NODE_HEARTBEAT_PERIOD × CLUSTER_NODE_MISSED_HEARTBEAT_TOLERANCE
+    ```
+  </Step>
+  <Step title="Check this node">
+    The local node runs `get_cpu_count` and `get_mem_in_bytes` from ansible-runner to update its own capacity figures.
+  </Step>
+  <Step title="Register if new">
+    If the local node is not found in the database, it registers itself as a new `Instance`.
+  </Step>
+  <Step title="Version check">
+    If the local ansible-runner version is older than other nodes, `stop_local_services` is called and the node shuts itself down.
+  </Step>
+  <Step title="Reap lost instances">
+    Jobs running on lost instances are marked as permanently failed. The lost instance record is removed from the database.
+  </Step>
+  <Step title="Reap stale local jobs">
+    Local jobs that no longer have an active dispatcher worker are also marked as failed.
+  </Step>
+</Steps>
+
+## Job runtime in a clustered environment
+
+From a user's perspective, job submission and reporting work the same way in a cluster as on a single node. Behind the scenes:
+
+- Jobs are pushed into the dispatcher queue via Postgres `NOTIFY/LISTEN` and handled by the dispatcher on the receiving node.
+- If a node fails mid-job, the work is marked as **permanently failed**. There is no automatic retry to another node.
+- Capacity is pooled across all healthy nodes in the cluster. Adding nodes expands total capacity; removing or disabling nodes reduces it.
+
+<Warning>
+  If all instances assigned to an Instance Group go offline, jobs targeting only that group will remain in a `pending` state until capacity returns. Provision fallback resources for critical workloads.
+</Warning>
+
+### Project synchronization
+
+Before a job runs, Ascender syncs the correct project revision onto the node that will execute it. This sync is recorded in the database as a project update with `launch_type=sync`. Syncs do not change the project's displayed status or version — they only update the local source tree. If the correct revision is already present and no Galaxy or Collections updates are needed, the sync is skipped.
+
+### Cluster health endpoint
+
+A summary of cluster health is available at:
+
+```text
+GET /api/v2/ping
+```
+
+This returns the node servicing the request, the last heartbeat time of every other node, and Instance Group membership. Detailed per-instance and per-group data is available at `/api/v2/instances/` and `/api/v2/instance_groups/`.

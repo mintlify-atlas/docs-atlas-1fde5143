@@ -1,0 +1,191 @@
+---
+title: "Role-Based Access Control"
+description: "Control who can access and manage resources in Ascender using organizations, teams, and roles."
+---
+
+Ascender uses a role-based access control (RBAC) system to determine what each user can see and do. Permissions are expressed as roles attached to resources — a user or team gains access to a resource by being assigned a role on that resource.
+
+The hierarchy flows from organizations down to individual resources:
+
+```
+Organization
+  └── Teams
+        └── Users
+              └── Roles (on specific resources)
+```
+
+## System-level roles
+
+Two roles apply across the entire Ascender instance, not scoped to any organization or resource.
+
+| Role | What it can do |
+|------|----------------|
+| **System Administrator** | Full access to all resources, settings, and users in the system |
+| **System Auditor** | Read-only access to all resources, including OAuth2 tokens and applications |
+
+Assign system-level roles from **Settings → Users** or via `PATCH /api/v2/users/<id>/` with `"is_superuser": true` or `"is_system_auditor": true`.
+
+## Organization roles
+
+Every resource in Ascender belongs to an organization. The following roles can be granted at the organization level:
+
+| Role | What it can do |
+|------|----------------|
+| **Admin** | Full control over all resources in the organization, including creating and deleting resources and managing membership |
+| **Auditor** | Read-only access to all resources within the organization |
+| **Member** | Belongs to the organization; used to populate team membership and satisfy resource ownership requirements |
+| **Execute** | Can execute (run) job templates in the organization |
+| **Read** | Can view organization details |
+
+<Note>
+  An organization admin can manage all resources owned by that organization — job templates, inventories, projects, credentials, workflows, and users — without needing individual resource-level roles.
+</Note>
+
+## Resource-level roles
+
+For finer control, you can grant roles directly on individual resources. Each resource type has its own set of roles.
+
+<AccordionGroup>
+  <Accordion title="Job templates">
+    | Role | What it can do |
+    |------|----------------|
+    | **Admin** | Full control: edit, delete, launch, and manage roles on this template |
+    | **Execute** | Can launch the job template |
+    | **Read** | Can view the job template |
+  </Accordion>
+
+  <Accordion title="Workflows">
+    | Role | What it can do |
+    |------|----------------|
+    | **Admin** (`workflow_admin_role`) | Full control: edit, delete, launch, and manage roles on this workflow |
+    | **Execute** | Can launch the workflow |
+    | **Approve** | Can approve or deny approval nodes within the workflow |
+    | **Read** | Can view the workflow |
+
+    <Note>
+      The **Approve** role on a workflow grants the ability to act on approval nodes that appear during a workflow run. Without this role, a user cannot approve or deny pending approval steps even if they can see the workflow.
+    </Note>
+  </Accordion>
+
+  <Accordion title="Projects">
+    | Role | What it can do |
+    |------|----------------|
+    | **Admin** | Full control: edit, delete, sync, and manage roles on this project |
+    | **Update** | Can trigger a source control sync (project update) |
+    | **Use** | Can use the project as a source when creating job templates |
+    | **Read** | Can view the project |
+  </Accordion>
+
+  <Accordion title="Inventories">
+    | Role | What it can do |
+    |------|----------------|
+    | **Admin** | Full control: edit, delete, and manage roles on this inventory |
+    | **Update** | Can trigger an inventory source update |
+    | **Ad Hoc** | Can run ad hoc commands against hosts in this inventory |
+    | **Use** | Can use the inventory when creating job templates |
+    | **Read** | Can view the inventory and its hosts |
+  </Accordion>
+
+  <Accordion title="Credentials">
+    | Role | What it can do |
+    |------|----------------|
+    | **Admin** | Full control: edit, delete, and manage roles on this credential |
+    | **Use** | Can use the credential in job templates, projects, and inventory sources |
+    | **Read** | Can view the credential (but not its secret values) |
+  </Accordion>
+
+  <Accordion title="Execution environments">
+    | Role | What it can do |
+    |------|----------------|
+    | **Admin** | Full control: edit, delete, and manage roles on this execution environment |
+    | **Read** | Can view and use the execution environment |
+  </Accordion>
+</AccordionGroup>
+
+## How permissions cascade
+
+Organization-level roles grant implicit access to the resources within that organization:
+
+- An **organization admin** can see, modify, launch, and delete all job templates, workflows, inventories, projects, and credentials belonging to that organization.
+- An **organization auditor** can read all of those resources without any additional role assignments.
+- An **organization execute** role grants the ability to launch any job template in the organization.
+
+Individual resource roles do not propagate upward — a user with **Admin** on a single job template does not gain access to other templates in the same organization.
+
+## Assigning roles
+
+### Via the UI
+
+<Steps>
+  <Step title="Open the resource">
+    Navigate to the resource you want to grant access to — for example, a job template under **Templates**.
+  </Step>
+  <Step title="Open the Access tab">
+    Select the **Access** tab on the resource detail page.
+  </Step>
+  <Step title="Add a user or team">
+    Click **Add** and search for the user or team you want to grant access to.
+  </Step>
+  <Step title="Select a role">
+    Choose the appropriate role from the list and confirm. The role is immediately active.
+  </Step>
+</Steps>
+
+### Via the API
+
+Roles are managed through the `/api/v2/roles/` endpoint. To assign a role:
+
+1. Find the role ID for the resource. Each resource exposes its available roles under a `related.object_roles` field — for example, `GET /api/v2/job_templates/<id>/` returns an `object_roles` summary with role IDs.
+
+2. POST to the user's or team's roles endpoint:
+
+```bash
+# Grant a user a role
+curl -X POST https://<ascender>/api/v2/users/<user-id>/roles/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"id": <role-id>}'
+```
+
+```bash
+# Grant a team a role
+curl -X POST https://<ascender>/api/v2/teams/<team-id>/roles/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"id": <role-id>}'
+```
+
+To revoke a role, POST to the same endpoint with `"disassociate": true`:
+
+```bash
+curl -X POST https://<ascender>/api/v2/users/<user-id>/roles/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"id": <role-id>, "disassociate": true}'
+```
+
+## Teams
+
+Teams are collections of users within an organization. Roles assigned to a team are inherited by all members of that team, making it easy to manage access for groups of people.
+
+<Steps>
+  <Step title="Create a team">
+    Go to **Access → Teams** and click **Create team**. Assign it to an organization.
+  </Step>
+  <Step title="Add members">
+    Open the team, go to the **Users** tab, and add the users who should belong to this team.
+  </Step>
+  <Step title="Grant the team roles">
+    With the team in place, assign roles to the team on individual resources (or at the organization level) the same way you would for a user.
+  </Step>
+</Steps>
+
+<Tip>
+  Use teams rather than granting roles to individual users wherever possible. This makes it easier to audit and update access as people join or leave a project.
+</Tip>
+
+## OAuth2 token permissions
+
+OAuth2 tokens add a scope layer on top of RBAC. A token with `read` scope restricts the authenticated client to read-only operations — even if the underlying user has admin access to a resource. A token with `write` scope (or `read write`) gives the client the full permissions that RBAC allows for that user.
+
+See [Authentication](/security/authentication) for how to create and use OAuth2 tokens.

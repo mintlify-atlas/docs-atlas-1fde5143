@@ -1,0 +1,401 @@
+---
+title: "Notifications API"
+description: "Create and manage notification templates and review sent notifications via the Ascender REST API."
+keywords: ["notifications", "slack", "email", "webhook", "pagerduty", "grafana", "api"]
+---
+
+Notification templates define where and how Ascender sends alerts when jobs start, succeed, or fail. Once created, templates are attached to job templates, workflow job templates, projects, or organizations.
+
+## Endpoints
+
+### Notification templates
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/notification_templates/` | List all notification templates |
+| `POST` | `/api/v2/notification_templates/` | Create a notification template |
+| `GET` | `/api/v2/notification_templates/{id}/` | Retrieve a notification template |
+| `PATCH` | `/api/v2/notification_templates/{id}/` | Update a notification template |
+| `DELETE` | `/api/v2/notification_templates/{id}/` | Delete a notification template |
+| `POST` | `/api/v2/notification_templates/{id}/test/` | Send a test notification |
+| `GET` | `/api/v2/notification_templates/{id}/notifications/` | List notifications sent by this template |
+| `POST` | `/api/v2/notification_templates/{id}/copy/` | Copy a notification template |
+
+### Notification history
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/notifications/` | List all sent notifications |
+| `GET` | `/api/v2/notifications/{id}/` | Retrieve a specific notification |
+
+### Assigning templates to resources
+
+POST the template ID to the appropriate event sub-resource on the target object.
+
+| Path | Trigger |
+|------|---------|
+| `POST /api/v2/job_templates/{id}/notification_templates_started/` | Job started |
+| `POST /api/v2/job_templates/{id}/notification_templates_success/` | Job succeeded |
+| `POST /api/v2/job_templates/{id}/notification_templates_error/` | Job failed |
+| `POST /api/v2/workflow_job_templates/{id}/notification_templates_started/` | Workflow started |
+| `POST /api/v2/workflow_job_templates/{id}/notification_templates_success/` | Workflow succeeded |
+| `POST /api/v2/workflow_job_templates/{id}/notification_templates_error/` | Workflow failed |
+| `POST /api/v2/workflow_job_templates/{id}/notification_templates_approvals/` | Approval node reached |
+| `POST /api/v2/projects/{id}/notification_templates_started/` | Project sync started |
+| `POST /api/v2/projects/{id}/notification_templates_success/` | Project sync succeeded |
+| `POST /api/v2/projects/{id}/notification_templates_error/` | Project sync failed |
+
+## Request fields
+
+<ParamField body="name" type="string" required>
+  Name of the notification template.
+</ParamField>
+
+<ParamField body="description" type="string" default='""'>
+  Optional description.
+</ParamField>
+
+<ParamField body="organization" type="integer" required>
+  ID of the owning organization.
+</ParamField>
+
+<ParamField body="notification_type" type="string" required>
+  The backend to send notifications through. One of: `email`, `slack`, `webhook`, `pagerduty`, `grafana`, `irc`, `mattermost`, `rocketchat`, `twilio`, `awssns`.
+</ParamField>
+
+<ParamField body="notification_configuration" type="object" required>
+  Configuration specific to the chosen `notification_type`. See [Notification type configurations](#notification-type-configurations) below.
+</ParamField>
+
+<ParamField body="messages" type="object">
+  Custom Jinja message templates for each event type. When omitted, Ascender uses its default messages.
+
+  ```json
+  {
+    "started": {
+      "message": "{{ job.name }} started",
+      "body": null
+    },
+    "success": {
+      "message": null,
+      "body": null
+    },
+    "error": {
+      "message": "{{ job.name }} failed ({{ job.status }})",
+      "body": "{{ job.job_explanation }}"
+    }
+  }
+  ```
+
+  The `message` and `body` fields accept Jinja templates. Available variables include `job.name`, `job.status`, `job.elapsed`, `job.job_explanation`, and `job.summary_fields`.
+</ParamField>
+
+## Notification type configurations
+
+The `notification_configuration` object's structure depends on `notification_type`.
+
+<AccordionGroup>
+  <Accordion title="email">
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `host` | string | Yes | SMTP server hostname |
+    | `port` | integer | Yes | SMTP port (e.g. `25`, `587`, `465`) |
+    | `username` | string | No | SMTP username |
+    | `password` | string | No | SMTP password |
+    | `use_tls` | boolean | No | Enable STARTTLS |
+    | `use_ssl` | boolean | No | Enable SSL/TLS |
+    | `sender` | string | Yes | From address |
+    | `recipients` | array | Yes | List of recipient email addresses |
+    | `timeout` | integer | No | Connection timeout in seconds |
+    | `subject` | string | No | Email subject line (supports Jinja) |
+
+    ```json
+    {
+      "host": "smtp.example.com",
+      "port": 587,
+      "username": "notifications@example.com",
+      "password": "secret",
+      "use_tls": true,
+      "sender": "notifications@example.com",
+      "recipients": ["ops-team@example.com"]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="slack">
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `token` | string | Yes | Slack bot OAuth token |
+    | `channels` | array | Yes | List of channel names (e.g. `["#alerts"]`) |
+    | `color` | string | No | Message color (`good`, `warning`, `danger`, or a hex color) |
+    | `icon_emoji` | string | No | Emoji for the notification icon |
+    | `username` | string | No | Override the bot's display name |
+
+    ```json
+    {
+      "token": "xoxb-your-slack-bot-token",
+      "channels": ["#ops-alerts", "#deployments"]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="webhook">
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `url` | string | Yes | Full URL to POST to |
+    | `http_method` | string | No | `POST` (default) or `PUT` |
+    | `headers` | object | No | Additional HTTP headers as key/value string pairs |
+    | `password` | string | No | HTTP Basic Auth password |
+    | `username` | string | No | HTTP Basic Auth username |
+    | `disable_ssl_verification` | boolean | No | Skip SSL certificate verification |
+
+    ```json
+    {
+      "url": "https://hooks.example.com/ascender",
+      "http_method": "POST",
+      "headers": {
+        "Authorization": "Bearer my-webhook-secret",
+        "X-Source": "ascender"
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="pagerduty">
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `token` | string | Yes | PagerDuty API key |
+    | `subdomain` | string | Yes | Your PagerDuty account subdomain (e.g. `mycompany`) |
+    | `service_key` | string | Yes | Integration key for the PagerDuty service |
+    | `client_name` | string | Yes | Display name for the Ascender integration |
+
+    ```json
+    {
+      "token": "your-pagerduty-api-key",
+      "subdomain": "mycompany",
+      "service_key": "abc123integrationkey",
+      "client_name": "Ascender"
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="mattermost">
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `url` | string | Yes | Mattermost incoming webhook URL |
+    | `username` | string | No | Override the display name |
+    | `channel` | string | No | Override the target channel |
+    | `icon_url` | string | No | URL of an icon image |
+    | `no_verify_ssl` | boolean | No | Skip SSL certificate verification |
+
+    ```json
+    {
+      "url": "https://mattermost.example.com/hooks/abc123",
+      "channel": "ops-alerts",
+      "username": "Ascender Bot"
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="rocketchat">
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `url` | string | Yes | Rocket.Chat incoming webhook URL |
+    | `username` | string | No | Override the display username |
+    | `icon_url` | string | No | URL of an icon image |
+    | `no_verify_ssl` | boolean | No | Skip SSL certificate verification |
+
+    ```json
+    {
+      "url": "https://rocketchat.example.com/hooks/abc123/token",
+      "username": "Ascender"
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="twilio">
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `account_sid` | string | Yes | Twilio Account SID |
+    | `auth_token` | string | Yes | Twilio Auth Token |
+    | `to_numbers` | array | Yes | List of phone numbers to send SMS to (e.g. `["+15556667777"]`) |
+    | `from_number` | string | Yes | Twilio sender number in E.164 format (e.g. `+15556667777`) |
+
+    ```json
+    {
+      "account_sid": "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "auth_token": "your-auth-token",
+      "from_number": "+15550001111",
+      "to_numbers": ["+15559998888"]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="irc">
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `server` | string | Yes | IRC server hostname |
+    | `port` | integer | Yes | IRC server port |
+    | `nickname` | string | Yes | Bot nickname to connect with |
+    | `password` | string | No | Server password |
+    | `targets` | array | Yes | List of channels or usernames to message |
+    | `use_ssl` | boolean | No | Enable SSL/TLS |
+
+    ```json
+    {
+      "server": "irc.example.com",
+      "port": 6697,
+      "nickname": "ascender-bot",
+      "password": "",
+      "use_ssl": true,
+      "targets": ["#ops-channel"]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="grafana">
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `grafana_url` | string | Yes | Base URL of the Grafana server. The `/api/annotations` path is appended automatically. |
+    | `grafana_key` | string | Yes | Grafana API key |
+    | `dashboardId` | integer | No | Dashboard ID for scoped annotations |
+    | `panelId` | integer | No | Panel ID for scoped annotations |
+    | `annotation_tags` | array | No | List of tags to add to the annotation |
+    | `grafana_no_verify_ssl` | boolean | No | Skip SSL certificate verification |
+
+    ```json
+    {
+      "grafana_url": "https://grafana.example.com",
+      "grafana_key": "eyJrIjoiT...",
+      "dashboardId": 5,
+      "annotation_tags": ["ascender", "deployment"]
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="awssns">
+    | Field | Type | Required | Description |
+    |-------|------|----------|-------------|
+    | `aws_region` | string | Yes | AWS region where the SNS topic resides |
+    | `aws_access_key_id` | string | Yes | AWS Access Key ID |
+    | `aws_secret_access_key` | string | Yes | AWS Secret Access Key |
+    | `sns_topic_arn` | string | Yes | ARN of the SNS topic |
+
+    ```json
+    {
+      "aws_region": "us-east-1",
+      "aws_access_key_id": "AKIAIOSFODNN7EXAMPLE",
+      "aws_secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      "sns_topic_arn": "arn:aws:sns:us-east-1:123456789012:AscenderAlerts"
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Notification hierarchy
+
+Templates assigned at lower levels inherit from higher levels:
+
+- **Job templates** use notifications assigned directly to them, plus notifications from their associated project and organization.
+- **Project updates** use notifications on the project and the organization.
+- **Inventory updates** use notifications from the organization.
+
+## Examples
+
+### Create an email notification template
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/notification_templates/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Ops Email Alert",
+    "organization": 1,
+    "notification_type": "email",
+    "notification_configuration": {
+      "host": "smtp.example.com",
+      "port": 587,
+      "username": "alerts@example.com",
+      "password": "smtp-password",
+      "use_tls": true,
+      "sender": "alerts@example.com",
+      "recipients": ["ops@example.com"]
+    },
+    "messages": {
+      "started": {
+        "message": "{{ job.name }} started",
+        "body": null
+      },
+      "success": {
+        "message": null,
+        "body": null
+      },
+      "error": {
+        "message": "{{ job.name }} failed ({{ job.status }})",
+        "body": "{{ job.job_explanation }}"
+      }
+    }
+  }'
+```
+
+```json response
+{
+  "id": 9,
+  "type": "notification_template",
+  "url": "/api/v2/notification_templates/9/",
+  "name": "Ops Email Alert",
+  "notification_type": "email",
+  "organization": 1
+}
+```
+
+</CodeGroup>
+
+### Create a Slack notification template
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/notification_templates/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Slack Deployments Channel",
+    "organization": 1,
+    "notification_type": "slack",
+    "notification_configuration": {
+      "token": "xoxb-your-slack-bot-token",
+      "channels": ["#deployments"]
+    }
+  }'
+```
+
+### Attach a notification template to a job template
+
+```bash curl
+# Notify on job failure
+curl -s -X POST https://ascender.example.com/api/v2/job_templates/42/notification_templates_error/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id": 9}'
+```
+
+To detach, POST the same body with `disassociate: true`:
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/job_templates/42/notification_templates_error/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id": 9, "disassociate": true}'
+```
+
+### Send a test notification
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/notification_templates/9/test/ \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+<Note>
+  Test notifications appear in the notification history at `/api/v2/notifications/`. A notification's success or failure does not affect the status of the associated job.
+</Note>

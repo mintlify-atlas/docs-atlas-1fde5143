@@ -1,0 +1,106 @@
+---
+title: "Projects"
+description: Connect your Ansible playbook repositories to Ascender
+---
+
+A Project is a collection of Ansible playbooks. Most Ascender users create Projects that import periodically from source control systems such as Git or Subversion repositories. This import is accomplished via an Ansible playbook included with Ascender that uses the relevant source control management modules.
+
+Ascender uses the project's playbooks when a Job Template references that project and a job is launched.
+
+## Supported SCM types
+
+| SCM type | Value | Description |
+|---|---|---|
+| Manual | `""` (empty) | Playbooks are managed directly on the Ascender server under `PROJECTS_ROOT`. No automated sync. |
+| Git | `"git"` | Clones and pulls from a Git repository |
+| Subversion | `"svn"` | Checks out from a Subversion repository |
+| Remote Archive | `"archive"` | Downloads and extracts a remote archive (`.tar.gz`, `.zip`, etc.) |
+
+## Project fields
+
+| Field | Description |
+|---|---|
+| `name` | Unique name for the project within its organization |
+| `scm_type` | SCM backend: `""`, `"git"`, `"svn"`, or `"archive"` |
+| `scm_url` | URL of the repository or archive |
+| `scm_branch` | Branch, tag, or commit to check out (Git/SVN) |
+| `scm_refspec` | Additional Git refspec to fetch before checkout |
+| `credential` | Source control credential for authentication |
+| `local_path` | Local path relative to `PROJECTS_ROOT` (used for manual projects) |
+| `scm_clean` | If `true`, discard local modifications before updating |
+| `scm_delete_on_update` | If `true`, delete and re-clone the repository on each update |
+| `scm_update_on_launch` | If `true`, sync the project from SCM before each job that uses it |
+| `scm_update_cache_timeout` | Seconds to cache a project update before triggering a new one (when `scm_update_on_launch` is enabled) |
+| `allow_override` | If `true`, job templates using this project can override `scm_branch` at launch |
+| `default_environment` | The execution environment to use by default for jobs that use this project |
+
+## Manual projects
+
+A manual project does not have an SCM type set. Playbooks must be placed on the Ascender server in a directory directly beneath `PROJECTS_ROOT`. There is no API mechanism to upload or update project files — this must be done by other means (for example, placing files on the server directly).
+
+Manual projects are still usable for job templates; Ascender reads playbooks from the configured `local_path`.
+
+## Project updates (syncing from SCM)
+
+For SCM-backed projects, a project update pulls the latest content from the remote repository. Project updates always run using the control plane execution environment.
+
+<Steps>
+  <Step title="Trigger a project update via the UI">
+    Navigate to **Projects**, find the project, and click the sync icon. The project update status changes to `running` and then `successful` or `failed`.
+  </Step>
+
+  <Step title="Trigger a project update via the API">
+    ```bash
+    curl -sX POST https://ascender.example.com/api/v2/projects/12/update/ \
+      -H "Authorization: Bearer <token>"
+    ```
+
+    Poll the response's `related.last_update` URL to check the update status.
+  </Step>
+</Steps>
+
+```bash
+# Create a Git-backed project
+curl -sX POST https://ascender.example.com/api/v2/projects/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "My Playbooks",
+    "organization": 1,
+    "scm_type": "git",
+    "scm_url": "https://github.com/example/playbooks.git",
+    "scm_branch": "main",
+    "credential": 3,
+    "scm_update_on_launch": true,
+    "scm_update_cache_timeout": 0
+  }'
+```
+
+<Note>
+When `scm_update_on_launch` is enabled, Ascender automatically triggers a project update before running any job that uses the project, ensuring playbooks are always up to date. Set `scm_update_cache_timeout` to a non-zero value to skip redundant syncs within a short window.
+</Note>
+
+## Update-on-launch and SCM inventory sources
+
+A project that serves as an SCM inventory source has a special interaction with `update_on_launch`. When you set the project to update on launch, it will also trigger any inventory updates for inventory sources that use the project, and the project does not transition to a completed state until those inventory updates finish.
+
+This makes it safe to use a single project as both the playbook source and the inventory source in the same job template — the inventory is guaranteed to be current before the job runs.
+
+## Project-level default execution environment
+
+Each project can specify a `default_environment`. When a job template that uses this project does not have its own execution environment set, it falls back to the project's `default_environment` before consulting the organization and global defaults.
+
+See [Execution Environments](/features/execution-environments) for the full precedence order.
+
+## API reference
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/v2/projects/` | List all projects |
+| `POST /api/v2/projects/` | Create a project |
+| `GET /api/v2/projects/{id}/` | Retrieve a project |
+| `PATCH /api/v2/projects/{id}/` | Update project fields |
+| `POST /api/v2/projects/{id}/update/` | Trigger a project sync |
+| `GET /api/v2/projects/{id}/playbooks/` | List playbooks available in the project |
+| `GET /api/v2/projects/{id}/inventories/` | List suggested inventory file paths in the project |
+| `GET /api/v2/project_updates/{id}/` | Inspect a project update job |

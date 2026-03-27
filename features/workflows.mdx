@@ -1,0 +1,170 @@
+---
+title: "Workflow Job Templates"
+description: Chain multiple jobs into conditional automation pipelines
+---
+
+Workflows are structured compositions of Ascender job resources. A workflow's only job is to trigger other jobs in specific orders to achieve certain goals — for example, tracking the full set of jobs that were part of a release process as a single unit.
+
+A workflow is modeled as a directed acyclic graph (DAG). Each node in the graph holds one associated job resource and links to child nodes that run based on the parent's outcome.
+
+## Workflow nodes
+
+Each workflow node contains:
+
+- A **unified job template** — the resource the node will run (see [supported node types](#supported-node-types))
+- Up to three sets of child links:
+  - `success_nodes` — triggered when the parent node's job succeeds
+  - `failure_nodes` — triggered when the parent node's job fails
+  - `always_nodes` — triggered regardless of whether the parent job succeeds or fails
+
+An `identifier` field uniquely identifies the node within the workflow. If you do not provide one, the server assigns a random UUID. Any workflow job nodes spawned from a template node share the same `identifier`, so you can correlate them.
+
+<Note>
+The DAG structure is enforced by Ascender. Any attempt to create a cycle (where a node eventually links back to an ancestor) returns a `400` error.
+</Note>
+
+## Supported node types
+
+<CardGroup cols={2}>
+  <Card title="Job template" icon="play">
+    Runs a standard Ansible playbook job. This is the most common node type.
+  </Card>
+  <Card title="Inventory update" icon="database">
+    Syncs an inventory source from a cloud provider or script before dependent jobs run.
+  </Card>
+  <Card title="Project update" icon="code-branch">
+    Pulls the latest playbook content from source control.
+  </Card>
+  <Card title="Approval node" icon="circle-check">
+    Pauses workflow execution until a user with the approver role gives the go-ahead.
+  </Card>
+  <Card title="Nested workflow" icon="diagram-project">
+    Runs another workflow job template as a child. The parent waits until the child workflow completes before evaluating success or failure paths.
+  </Card>
+</CardGroup>
+
+<Warning>
+Nested workflows are checked for recursion at dispatch time. If spawning the child workflow would result in an infinite chain, it is immediately marked as failed with a recursion error message.
+</Warning>
+
+## Workflow launch configuration
+
+A workflow job template can carry the following launch-time configuration items:
+
+| Field | Description |
+|---|---|
+| `extra_vars` | Global runtime variables applied to all spawned jobs with higher precedence than each job template's own `extra_vars` |
+| `inventory` | Override inventory for nodes that prompt for inventory |
+| `limit` | Host pattern limit applied across the workflow |
+| `scm_branch` | Branch override for project nodes that allow overrides |
+
+The `extra_vars` field can be backed by a survey specification in the same way as job templates.
+
+When a workflow job template is launched, a workflow job is created. If the workflow job template is set to prompt for a value, the user may supply it at launch. If both the workflow job and an individual node specify the same prompt, the workflow job's value takes precedence. If the job template the node references does not have the related `ask_*` field set to `true`, the prompt is ignored and the job template default is used instead.
+
+```bash
+# Launch a workflow job template
+curl -sX POST https://ascender.example.com/api/v2/workflow_job_templates/10/launch/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "extra_vars": {"release_version": "2.1.0"},
+    "limit": "production"
+  }'
+```
+
+## Approval nodes
+
+Approval nodes pause a branch of the workflow and wait for a human decision before continuing.
+
+**Who can approve:**
+
+- Superusers
+- Workflow Admins
+- Organization Admins
+- Any user explicitly assigned the `approver` role on the workflow
+
+**Who can create an approval node:**
+
+- Superusers
+- Organization Admins of the organization connected to the workflow
+- Workflow Admins in that organization
+- Users assigned as admins to the specific workflow
+
+A timeout (in minutes and seconds) can be set for each approval node. The fields default to `0`, meaning the approval will not expire. If a timeout is set and it expires, the node is treated as failed and failure paths continue to execute.
+
+## Artifacts and `set_stats`
+
+Workflows support passing data between nodes via Ansible's `set_stats` module. When a playbook calls `set_stats`, Ascender captures the registered data via its callback plugin after the `playbook_on_stats` event fires, saves it to the database, and makes it available on the job endpoint as `artifacts`.
+
+These artifacts propagate through the workflow DAG with the following precedence rule: **child artifacts overwrite parent artifacts**. For a node with a parent and a grandparent, the grandparent's artifacts are first overwritten by the parent's artifacts, and then the resulting set is available to the current node before its job runs.
+
+<Note>
+Use `per_host: no` (the default) when calling `set_stats` to ensure data is scoped to the playbook run and available as workflow artifacts.
+</Note>
+
+## Workflow run behavior
+
+<Steps>
+  <Step title="Start">
+    All root nodes (nodes with no incoming links) are dispatched simultaneously when the workflow job begins.
+  </Step>
+  <Step title="Decision tree traversal">
+    As each node's job completes, Ascender evaluates the outcome and triggers the appropriate child nodes (`success_nodes`, `failure_nodes`, or `always_nodes`). Multiple decision trees run concurrently.
+  </Step>
+  <Step title="Error and cancellation handling">
+    A job ending with `error` or being canceled is treated the same as `failure` when evaluating which child nodes to run. If a node's unified job template is null (for example, because the template was deleted), the node is treated as failed and failure paths continue.
+  </Step>
+  <Step title="Overall status">
+    The workflow job is marked as failed if any spawned job fails without a failure handler (`failure_nodes` or `always_nodes`). If every failure has a handler, the workflow can still complete as `successful`.
+  </Step>
+</Steps>
+
+A workflow job can be canceled, which cancels all running spawned jobs that support cancellation and stops all pending branches.
+
+## Notifications
+
+Workflow job templates support notification templates in the same way as standard job templates. The notification body includes the status of the workflow itself and the status of every spawned job:
+
+```
+Workflow job summary:
+
+- node #141 spawns no job.
+- node #139 spawns job #212, "foo", which finished with status successful.
+- node #140 spawns job #213, "bar", which finished with status failed.
+```
+
+## Copying and relaunching workflows
+
+**Copying a workflow job template:**
+
+```bash
+curl -sX POST https://ascender.example.com/api/v2/workflow_job_templates/10/copy/ \
+  -H "Authorization: Bearer <token>"
+```
+
+The copy is mostly identical to the original. The `name` field is appended with a suffix indicating the copy origin and time (for example, `copy_from_name@10:30:00 am`). Schedules and notification templates are not copied. If the copying user lacks access to a node's related resources, those fields are set to null in the copy.
+
+**Relaunching a workflow job:**
+
+```bash
+curl -sX POST https://ascender.example.com/api/v2/workflow_jobs/5678/relaunch/ \
+  -H "Authorization: Bearer <token>"
+```
+
+Relaunching re-applies the original workflow job's prompts to its workflow job template to create a new workflow job and starts it running. Survey password-type answers are redacted in the relaunched version.
+
+## API reference
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/v2/workflow_job_templates/` | List all workflow job templates |
+| `POST /api/v2/workflow_job_templates/` | Create a new workflow job template |
+| `GET /api/v2/workflow_job_templates/{id}/workflow_nodes/` | List the nodes in a workflow |
+| `POST /api/v2/workflow_job_templates/{id}/launch/` | Launch the workflow |
+| `POST /api/v2/workflow_job_templates/{id}/copy/` | Copy the workflow |
+| `GET /api/v2/workflow_jobs/{id}/` | Inspect a running or completed workflow job |
+| `POST /api/v2/workflow_jobs/{id}/relaunch/` | Relaunch a workflow job |
+| `POST /api/v2/workflow_job_template_nodes/{id}/success_nodes/` | Link a success child node |
+| `POST /api/v2/workflow_job_template_nodes/{id}/failure_nodes/` | Link a failure child node |
+| `POST /api/v2/workflow_job_template_nodes/{id}/always_nodes/` | Link an always child node |

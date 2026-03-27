@@ -1,0 +1,349 @@
+---
+title: "Users, Teams & Organizations API"
+description: "Manage users, teams, organizations, roles, and OAuth2 tokens via the Ascender REST API."
+keywords: ["users", "teams", "organizations", "roles", "rbac", "oauth2", "tokens", "api"]
+---
+
+Ascender's access model is built on organizations, teams, and per-resource role assignments. Users belong to one or more organizations and teams, and gain access to resources through their team memberships and direct role grants.
+
+## Endpoints
+
+### Users
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/users/` | List all users |
+| `POST` | `/api/v2/users/` | Create a user |
+| `GET` | `/api/v2/users/{id}/` | Retrieve a user |
+| `PATCH` | `/api/v2/users/{id}/` | Update a user |
+| `DELETE` | `/api/v2/users/{id}/` | Delete a user |
+| `GET` | `/api/v2/users/{id}/teams/` | List teams for a user |
+| `GET` | `/api/v2/users/{id}/organizations/` | List organizations a user belongs to |
+| `GET` | `/api/v2/users/{id}/admin_of_organizations/` | List organizations where the user is an admin |
+| `GET` | `/api/v2/users/{id}/projects/` | List projects accessible to a user |
+| `GET` | `/api/v2/users/{id}/credentials/` | List credentials owned by a user |
+| `GET` | `/api/v2/users/{id}/roles/` | List role assignments for a user |
+| `GET` | `/api/v2/users/{id}/access_list/` | View access control list |
+| `GET` | `/api/v2/users/{id}/applications/` | List OAuth2 applications for a user |
+| `GET` | `/api/v2/users/{id}/tokens/` | List OAuth2 tokens for a user |
+| `GET` | `/api/v2/users/{id}/authorized_tokens/` | List tokens authorized by a user |
+| `GET` | `/api/v2/users/{id}/personal_tokens/` | List personal access tokens |
+| `GET` | `/api/v2/me/` | Retrieve the currently authenticated user |
+
+### Teams
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/teams/` | List all teams |
+| `POST` | `/api/v2/teams/` | Create a team |
+| `GET` | `/api/v2/teams/{id}/` | Retrieve a team |
+| `PATCH` | `/api/v2/teams/{id}/` | Update a team |
+| `DELETE` | `/api/v2/teams/{id}/` | Delete a team |
+| `GET/POST` | `/api/v2/teams/{id}/users/` | List or add users to a team |
+| `GET` | `/api/v2/teams/{id}/roles/` | List role grants for a team |
+| `GET` | `/api/v2/teams/{id}/credentials/` | List credentials owned by a team |
+| `GET` | `/api/v2/teams/{id}/projects/` | List projects accessible to a team |
+| `GET` | `/api/v2/teams/{id}/access_list/` | View access control list |
+| `GET` | `/api/v2/teams/{id}/object_roles/` | View team object roles |
+
+### Organizations
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/organizations/` | List all organizations |
+| `POST` | `/api/v2/organizations/` | Create an organization |
+| `GET` | `/api/v2/organizations/{id}/` | Retrieve an organization |
+| `PATCH` | `/api/v2/organizations/{id}/` | Update an organization |
+| `DELETE` | `/api/v2/organizations/{id}/` | Delete an organization |
+| `GET/POST` | `/api/v2/organizations/{id}/users/` | List or add users |
+| `GET/POST` | `/api/v2/organizations/{id}/admins/` | List or add admins |
+| `GET` | `/api/v2/organizations/{id}/teams/` | List teams in the organization |
+| `GET` | `/api/v2/organizations/{id}/inventories/` | List inventories |
+| `GET` | `/api/v2/organizations/{id}/projects/` | List projects |
+| `GET` | `/api/v2/organizations/{id}/credentials/` | List credentials |
+| `GET` | `/api/v2/organizations/{id}/job_templates/` | List job templates |
+| `GET` | `/api/v2/organizations/{id}/workflow_job_templates/` | List workflow job templates |
+| `GET` | `/api/v2/organizations/{id}/notification_templates/` | List notification templates |
+| `GET` | `/api/v2/organizations/{id}/object_roles/` | View organization roles |
+| `GET` | `/api/v2/organizations/{id}/access_list/` | View access control list |
+
+### Roles
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/roles/` | List all role definitions |
+| `GET` | `/api/v2/roles/{id}/` | Retrieve a role |
+| `GET` | `/api/v2/roles/{id}/users/` | List users holding this role |
+| `GET` | `/api/v2/roles/{id}/teams/` | List teams holding this role |
+
+### OAuth2 applications and tokens
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/applications/` | List all OAuth2 applications |
+| `POST` | `/api/v2/applications/` | Create an OAuth2 application |
+| `GET` | `/api/v2/applications/{id}/` | Retrieve an OAuth2 application |
+| `PATCH` | `/api/v2/applications/{id}/` | Update an OAuth2 application |
+| `DELETE` | `/api/v2/applications/{id}/` | Delete an OAuth2 application |
+| `GET` | `/api/v2/tokens/` | List all OAuth2 tokens |
+| `POST` | `/api/v2/tokens/` | Create a personal access token |
+| `GET` | `/api/v2/tokens/{id}/` | Retrieve a token |
+| `DELETE` | `/api/v2/tokens/{id}/` | Revoke a token |
+
+## Request fields
+
+### User
+
+<ParamField body="username" type="string" required>
+  Login username. Must be unique.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  User password. Write-only; never returned in GET responses.
+</ParamField>
+
+<ParamField body="first_name" type="string" default='""'>
+  First name.
+</ParamField>
+
+<ParamField body="last_name" type="string" default='""'>
+  Last name.
+</ParamField>
+
+<ParamField body="email" type="string" default='""'>
+  Email address.
+</ParamField>
+
+<ParamField body="is_superuser" type="boolean" default="false">
+  Grant system-level superuser access. Superusers bypass all RBAC checks.
+</ParamField>
+
+<ParamField body="is_system_auditor" type="boolean" default="false">
+  Grant read-only access to all resources across all organizations.
+</ParamField>
+
+### Team
+
+<ParamField body="name" type="string" required>
+  Team name. Must be unique within the organization.
+</ParamField>
+
+<ParamField body="description" type="string" default='""'>
+  Optional description.
+</ParamField>
+
+<ParamField body="organization" type="integer" required>
+  ID of the organization this team belongs to.
+</ParamField>
+
+### Organization
+
+<ParamField body="name" type="string" required>
+  Organization name. Must be unique.
+</ParamField>
+
+<ParamField body="description" type="string" default='""'>
+  Optional description.
+</ParamField>
+
+<ParamField body="max_hosts" type="integer" default="0">
+  Maximum number of hosts allowed in inventories belonging to this organization. `0` means unlimited.
+</ParamField>
+
+### OAuth2 token
+
+<ParamField body="description" type="string" default='""'>
+  Optional description for the token.
+</ParamField>
+
+<ParamField body="application" type="integer">
+  ID of the OAuth2 application this token is associated with. Leave empty for a personal access token.
+</ParamField>
+
+<ParamField body="scope" type="string" default='"write"'>
+  Token scope. `read` for read-only access, `write` for full access.
+</ParamField>
+
+## Response fields
+
+### User
+
+<ResponseField name="id" type="integer" required>
+  Unique identifier.
+</ResponseField>
+
+<ResponseField name="type" type="string">
+  `user`.
+</ResponseField>
+
+<ResponseField name="username" type="string">
+  Login username.
+</ResponseField>
+
+<ResponseField name="email" type="string">
+  Email address.
+</ResponseField>
+
+<ResponseField name="first_name" type="string">
+  First name.
+</ResponseField>
+
+<ResponseField name="last_name" type="string">
+  Last name.
+</ResponseField>
+
+<ResponseField name="is_superuser" type="boolean">
+  Whether the user has system-level superuser access.
+</ResponseField>
+
+<ResponseField name="is_system_auditor" type="boolean">
+  Whether the user has system-wide read-only auditor access.
+</ResponseField>
+
+<ResponseField name="auth" type="array">
+  List of authentication backends associated with this user (e.g. LDAP, SAML).
+</ResponseField>
+
+## Examples
+
+### Retrieve the current user
+
+```bash curl
+curl -s https://ascender.example.com/api/v2/me/ \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json response
+{
+  "count": 1,
+  "results": [
+    {
+      "id": 1,
+      "type": "user",
+      "username": "admin",
+      "email": "admin@example.com",
+      "first_name": "",
+      "last_name": "",
+      "is_superuser": true,
+      "is_system_auditor": false
+    }
+  ]
+}
+```
+
+### Create a user
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/users/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "jdoe",
+    "password": "SecurePassword123!",
+    "first_name": "Jane",
+    "last_name": "Doe",
+    "email": "jdoe@example.com",
+    "is_superuser": false
+  }'
+```
+
+### Create a team and add a user
+
+<CodeGroup>
+
+```bash Create team
+curl -s -X POST https://ascender.example.com/api/v2/teams/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Ops Team",
+    "organization": 1
+  }'
+```
+
+```bash Add user to team
+# POST the user ID to the team's users sub-resource
+curl -s -X POST https://ascender.example.com/api/v2/teams/3/users/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id": 5}'
+```
+
+</CodeGroup>
+
+### Grant a role to a user
+
+Roles are granted by POSTing the role ID to the user's `roles` sub-resource. Retrieve available role IDs for a resource from its `object_roles` sub-resource.
+
+<CodeGroup>
+
+```bash Get role IDs for a job template
+curl -s https://ascender.example.com/api/v2/job_templates/42/object_roles/ \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```bash Assign the execute role to a user
+curl -s -X POST https://ascender.example.com/api/v2/users/5/roles/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id": 18}'
+```
+
+</CodeGroup>
+
+### Create a personal access token
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/tokens/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "description": "CI pipeline token",
+    "scope": "write"
+  }'
+```
+
+```json response
+{
+  "id": 7,
+  "type": "o_auth2_access_token",
+  "url": "/api/v2/tokens/7/",
+  "token": "5uvoNXb2QvFUZGaHyJY6bILdD48wer",
+  "scope": "write",
+  "description": "CI pipeline token",
+  "expires": null,
+  "application": null
+}
+```
+
+</CodeGroup>
+
+<Warning>
+  The `token` value is only returned in the creation response. Store it securely — it cannot be retrieved again from the API. To rotate a token, delete it and create a new one.
+</Warning>
+
+### Create an OAuth2 application
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/applications/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "My CI System",
+    "organization": 1,
+    "client_type": "confidential",
+    "authorization_grant_type": "authorization-code",
+    "redirect_uris": "https://ci.example.com/callback"
+  }'
+```
+
+### Remove a user from a team
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/teams/3/users/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id": 5, "disassociate": true}'
+```

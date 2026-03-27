@@ -1,0 +1,283 @@
+---
+title: "Key Concepts"
+description: Understanding Ascender's core building blocks
+---
+
+Ascender wraps Ansible with a web UI, REST API, and distributed task engine. Before diving into configuration, it helps to understand the resources Ascender manages and how they relate to each other.
+
+<CardGroup cols={2}>
+  <Card title="Projects" icon="folder-open">
+    Collections of Ansible playbooks imported from source control
+  </Card>
+  <Card title="Inventories" icon="server">
+    Host definitions — static lists or dynamically synced from external sources
+  </Card>
+  <Card title="Credentials" icon="key">
+    Encrypted authentication data injected into playbook runs at runtime
+  </Card>
+  <Card title="Job Templates" icon="play">
+    Reusable definitions of a playbook run linking project, inventory, and credentials
+  </Card>
+  <Card title="Jobs" icon="circle-check">
+    Actual executions of a job template, with captured output and event data
+  </Card>
+  <Card title="Workflows" icon="diagram-project">
+    DAG-based pipelines of job templates with conditional branching logic
+  </Card>
+  <Card title="Execution Environments" icon="box">
+    Container images that provide isolated, reproducible job execution contexts
+  </Card>
+  <Card title="Schedules" icon="calendar">
+    Recurring job runs defined with RFC 5545 RRULE strings
+  </Card>
+  <Card title="Organizations" icon="building">
+    Top-level groupings for RBAC — users, teams, and resources all belong to an org
+  </Card>
+  <Card title="Teams" icon="users">
+    Named groupings of users within an organization with shared role assignments
+  </Card>
+</CardGroup>
+
+---
+
+## Projects
+
+A Project represents a collection of Ansible playbooks. Most users point a project at a remote Git (or Subversion) repository. When a Project is created or updated, Ascender runs an `ansible-playbook` process internally that clones or pulls the repository using Ansible's SCM modules. The synced playbook files then become available to Job Templates.
+
+```bash
+POST /api/v2/projects/
+{
+  "name": "Infrastructure Playbooks",
+  "scm_type": "git",
+  "scm_url": "https://github.com/my-org/my-playbooks.git",
+  "scm_branch": "main"
+}
+```
+
+Project updates are triggered automatically on creation and can also be set to run before each job launch via **Update Revision on Launch**. A project can be associated with a default Execution Environment, which jobs that use the project will inherit if no more specific EE is set.
+
+<Note>
+  Project updates always run in the control plane Execution Environment, regardless of which EE is configured on the project itself.
+</Note>
+
+---
+
+## Inventories
+
+Ascender manages Inventories, Groups, and Hosts, and exposes them through a RESTful interface that maps to both static and dynamic Ansible inventories.
+
+**Static inventories** — hosts and groups are entered manually or imported once via the API:
+
+```bash
+POST /api/v2/inventories/
+{ "name": "Production", "organization": 1 }
+
+POST /api/v2/inventories/1/hosts/
+{ "name": "web01.example.com", "variables": "{\"ansible_user\": \"deploy\"}" }
+```
+
+**Dynamic inventories** — Inventory Sources sync host data from external systems (AWS, GCE, Azure, VMware, OpenStack, and others). When an Inventory Sync runs, Ascender executes an actual `ansible-inventory` process, parses its JSON output, and persists the results as Hosts and Groups in the database.
+
+**SCM inventories** — inventory files stored inside a project's repository can be used as an inventory source by setting `source` to `"scm"` on an Inventory Source and pointing `source_project` and `source_path` at the relevant project and file path. The listing of suggested inventory locations is available at `/api/v2/projects/{id}/inventories/`.
+
+```bash
+POST /api/v2/inventory_sources/
+{
+  "name": "AWS EC2",
+  "inventory": 1,
+  "source": "ec2"
+}
+```
+
+---
+
+## Credentials
+
+Credentials store sensitive authentication data that Ascender injects into `ansible-playbook` processes at runtime. Credential values are encrypted at rest and never returned in plain text by the API.
+
+Ascender supports several built-in credential kinds:
+
+<AccordionGroup>
+  <Accordion title="Machine">
+    Used for SSH authentication to target hosts. Stores a username, password, SSH private key, and optional key passphrase. Ascender injects these via SSH agent and `ANSIBLE_SSH_CONTROL_PATH` environment variables.
+  </Accordion>
+  <Accordion title="Source Control">
+    Authenticates to private Git or Subversion repositories used by Projects.
+  </Accordion>
+  <Accordion title="Vault">
+    Stores an Ansible Vault password. Passed to `ansible-playbook` at job launch to decrypt encrypted variables and files.
+  </Accordion>
+  <Accordion title="Cloud (AWS, GCE, Azure, and others)">
+    Injects cloud-provider credentials as environment variables — for example, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` for Amazon Web Services, or `GCE_EMAIL` for Google Compute Engine.
+  </Accordion>
+  <Accordion title="Network">
+    Provides credentials for network device authentication via well-known environment variables such as `ANSIBLE_NET_USERNAME` and `ANSIBLE_NET_PASSWORD`.
+  </Accordion>
+  <Accordion title="Custom types">
+    Superusers can define custom Credential Types with arbitrary `inputs` (fields) and `injectors` (how those fields are applied — as environment variables, extra vars, or written to temporary files). Multiple credentials can be attached to a single Job Template as long as each is a different type.
+  </Accordion>
+</AccordionGroup>
+
+```bash
+GET /api/v2/credential_types/    # list all built-in and custom types
+POST /api/v2/credentials/        # create a credential
+```
+
+---
+
+## Job Templates
+
+A Job Template is the definition and set of parameters for running `ansible-playbook`. It links together:
+
+- A **Project** (and the specific `.yml` playbook file within it)
+- An **Inventory** (which hosts to run against)
+- One or more **Credentials** (authentication for the hosts and any required services)
+- `ansible-playbook` runtime arguments: `extra_vars`, verbosity, forks, limit, tags, and more
+
+Job Templates are reusable. The same template can be launched repeatedly with different runtime overrides if **prompt on launch** is enabled for those fields. Surveys can be attached to a template to present a form of questions that populate `extra_vars` before launch.
+
+```bash
+POST /api/v2/job_templates/
+{
+  "name": "Deploy Application",
+  "job_type": "run",
+  "inventory": 1,
+  "project": 1,
+  "playbook": "deploy.yml"
+}
+
+POST /api/v2/job_templates/1/launch/
+```
+
+---
+
+## Jobs
+
+A Job is a single execution of a Job Template. When a Job Template is launched, Ascender composes an `ansible-playbook` command and spawns it inside an Execution Environment container on one of the available execution nodes. The process runs to completion (or until a configurable timeout), and its return code, `stdout`, and `stderr` are recorded in the database.
+
+Ascender applies a **callback plugin** to every job process. This plugin emits structured event data as tasks execute, which is what drives the streaming output you see in the web UI.
+
+```bash
+GET /api/v2/jobs/           # list all jobs
+GET /api/v2/jobs/1/         # job detail including status and stdout
+GET /api/v2/jobs/1/events/  # individual task-level events
+```
+
+Job statuses: `pending` → `waiting` → `running` → `successful` / `failed` / `canceled` / `error`.
+
+<Note>
+  Ascender also supports **Ad Hoc Commands** — one-off `ansible` (not `ansible-playbook`) commands run directly against an inventory without a project. These appear in `/api/v2/ad_hoc_commands/`.
+</Note>
+
+---
+
+## Workflows
+
+A Workflow is a structured composition of job resources represented as a directed acyclic graph (DAG). The purpose of a workflow is to trigger other jobs in a specific order to achieve a broader goal — for example, running a deployment pipeline that provisions infrastructure, then deploys an application, then runs smoke tests.
+
+Each **Workflow Node** contains one associated template (a Job Template, Inventory Update, Project Update, Approval, or nested Workflow) and defines its relationships to other nodes via three link types:
+
+| Link type | When it fires |
+|---|---|
+| `success_nodes` | Parent job succeeded |
+| `failure_nodes` | Parent job failed |
+| `always_nodes` | Regardless of parent outcome |
+
+Workflows share the same CRUD patterns as Job Templates and support labels, schedules, notification templates, extra variables, and surveys.
+
+```bash
+POST /api/v2/workflow_job_templates/
+POST /api/v2/workflow_job_templates/1/launch/
+GET  /api/v2/workflow_job_template_nodes/
+```
+
+---
+
+## Execution Environments
+
+An Execution Environment (EE) is a container image that provides an isolated, reproducible runtime context for Ansible jobs. Every job Ascender runs is executed inside an EE. This replaces the older approach of installing dependencies into Python virtual environments on the Ascender host.
+
+The `image` field on an EE record specifies the container image to pull. EEs can be scoped to an organization or set as global (superusers only). When a job runs, Ascender selects the EE using this precedence order:
+
+1. EE set on the Job Template or Inventory Source
+2. Default EE set on the Project
+3. Default EE set on the Organization of the job
+4. Default EE set on the Organization of the inventory
+5. The `DEFAULT_EXECUTION_ENVIRONMENT` setting (configurable at `/api/v2/settings/jobs/`)
+6. Any image from `GLOBAL_JOB_EXECUTION_ENVIRONMENTS`
+7. Any other global EE
+
+```bash
+GET /api/v2/execution_environments/
+POST /api/v2/execution_environments/
+{
+  "name": "Custom EE",
+  "image": "quay.io/my-org/my-ee:latest"
+}
+```
+
+<Tip>
+  Use [ansible-builder](https://ansible.readthedocs.io/projects/builder/en/latest/) to create custom EEs that include the Python packages, collections, and system dependencies your playbooks require.
+</Tip>
+
+---
+
+## Schedules
+
+A Schedule defines when a job resource runs automatically. Schedules are attached to Job Templates, Workflow Job Templates, Projects (for auto-syncing), Inventory Sources, and System Jobs.
+
+Recurrence is expressed as an [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545.txt) RRULE string. `DTSTART` must always include timezone information.
+
+```bash
+POST /api/v2/job_templates/1/schedules/
+{
+  "name": "Nightly Deploy",
+  "rrule": "DTSTART:20300115T020000Z RRULE:FREQ=DAILY;INTERVAL=1"
+}
+```
+
+Ascender runs a periodic task (every 30 seconds by default) that queries for schedules whose `next_run` falls within the elapsed interval and launches the associated job. Preview the future occurrences for any RRULE at:
+
+```bash
+POST /api/v2/schedules/preview/
+{ "rrule": "DTSTART:20300115T020000Z RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO" }
+```
+
+Valid timezone identifiers are listed at `GET /api/v2/schedules/zoneinfo/`.
+
+<Warning>
+  Ascender does not allow `RDATE`, `EXDATE`, `FREQ=SECONDLY`, or `COUNT` values above 999 in RRULE strings. `COUNT` and `UNTIL` cannot be used together in the same rule.
+</Warning>
+
+---
+
+## Organizations
+
+An Organization is the top-level grouping for Role-Based Access Control (RBAC) in Ascender. All major resources — Projects, Inventories, Credentials, Job Templates, Teams, and Users — belong to an Organization. Permissions are granted by assigning roles on specific resources within an organization.
+
+Organization administrators have full control over all resources within their organization and can delegate permissions to other users through role assignments.
+
+```bash
+GET /api/v2/organizations/
+POST /api/v2/organizations/
+{ "name": "Platform Engineering" }
+```
+
+---
+
+## Teams
+
+A Team is a named grouping of users within an Organization. Roles are assigned to Teams rather than to individual users wherever possible, which makes permission management easier as your user base grows.
+
+```bash
+POST /api/v2/teams/
+{ "name": "SRE", "organization": 1 }
+
+POST /api/v2/teams/1/users/
+{ "id": 5 }
+
+POST /api/v2/teams/1/roles/
+{ "id": 12 }
+```
+
+Members of a Team inherit all roles that are assigned to the Team. A user can belong to multiple Teams within the same or different Organizations.

@@ -1,0 +1,186 @@
+---
+title: "Scheduling Jobs"
+description: Run Ansible jobs automatically on recurring schedules using RFC5545 RRULE syntax
+---
+
+Ascender allows any job type to be run on a recurring schedule. Schedules are attached directly to the resource they manage — job templates, projects, inventory sources, system jobs, or workflow job templates — and are defined using standard [RFC5545](https://www.rfc-editor.org/rfc/rfc5545.txt) RRULE strings.
+
+## Creating a schedule
+
+POST a schedule body to the appropriate endpoint for the resource you want to automate:
+
+```text
+POST /api/v2/job_templates/N/schedules/
+POST /api/v2/projects/N/schedules/
+POST /api/v2/inventory_sources/N/schedules/
+POST /api/v2/system_jobs/N/schedules/
+POST /api/v2/workflow_job_templates/N/schedules/
+```
+
+The request body requires a `name` and an `rrule`. An optional `extra_data` object can pass additional variables to the job.
+
+```json
+{
+    "name": "My Schedule Name",
+    "rrule": "DTSTART:20300115T120000Z RRULE:FREQ=DAILY;INTERVAL=1;COUNT=7",
+    "extra_data": {}
+}
+```
+
+The example above runs a job every day for seven consecutive days, starting on January 15, 2030 at noon UTC.
+
+## Specifying timezones
+
+Every `DTSTART` value **must** include timezone information. Naive (timezone-free) dates are not accepted.
+
+<Tabs>
+  <Tab title="UTC">
+    Append the `Z` suffix to express the datetime in UTC:
+
+    ```text
+    DTSTART:20300115T120000Z
+    ```
+  </Tab>
+  <Tab title="Local timezone">
+    Use the `TZID=` parameter to name a local timezone:
+
+    ```text
+    DTSTART;TZID=America/New_York:20300115T120000
+    ```
+
+    To retrieve all valid zone identifiers supported by your installation:
+
+    ```text
+    GET /api/v2/schedules/zoneinfo/
+    ```
+
+    ```json
+    [
+        {"name": "Africa/Abidjan"},
+        {"name": "Africa/Accra"},
+        {"name": "Africa/Addis_Ababa"},
+        ...
+    ]
+    ```
+  </Tab>
+</Tabs>
+
+## UNTIL and timezones
+
+When an RRULE uses an `UNTIL` date, RFC5545 requires that `UNTIL` always be expressed in UTC — regardless of whether `DTSTART` uses UTC or a local timezone.
+
+**Valid:**
+
+```text
+DTSTART:20180601T120000Z RRULE:FREQ=DAILY;INTERVAL=1;UNTIL=20180606T170000Z
+DTSTART;TZID=America/New_York:20180601T120000 RRULE:FREQ=DAILY;INTERVAL=1;UNTIL=20180606T170000Z
+```
+
+**Not valid:**
+
+```text
+DTSTART:20180601T120000Z RRULE:FREQ=DAILY;INTERVAL=1;UNTIL=20180606T170000
+DTSTART;TZID=America/New_York:20180601T120000 RRULE:FREQ=DAILY;INTERVAL=1;UNTIL=20180606T170000
+```
+
+<Warning>
+  `UNTIL` values without the `Z` suffix will be rejected, even when `DTSTART` specifies a local timezone.
+</Warning>
+
+## Previewing a schedule
+
+Before saving a schedule, you can preview the next ten occurrences it will generate. Results are returned in both local and UTC time.
+
+```text
+POST /api/v2/schedules/preview/
+```
+
+```json
+{
+    "rrule": "DTSTART;TZID=America/New_York:20300115T120000 RRULE:FREQ=DAILY;INTERVAL=1;COUNT=7"
+}
+```
+
+**Response:**
+
+```json
+{
+    "local": [
+        "2030-01-15T12:00:00-05:00",
+        "2030-01-16T12:00:00-05:00",
+        "2030-01-17T12:00:00-05:00",
+        "2030-01-18T12:00:00-05:00",
+        "2030-01-19T12:00:00-05:00",
+        "2030-01-20T12:00:00-05:00",
+        "2030-01-21T12:00:00-05:00"
+    ],
+    "utc": [
+        "2030-01-15T17:00:00Z",
+        "2030-01-16T17:00:00Z",
+        "2030-01-17T17:00:00Z",
+        "2030-01-18T17:00:00Z",
+        "2030-01-19T17:00:00Z",
+        "2030-01-20T17:00:00Z",
+        "2030-01-21T17:00:00Z"
+    ]
+}
+```
+
+## RRULE limitations
+
+Ascender enforces the following constraints on top of the RFC5545 specification:
+
+<AccordionGroup>
+  <Accordion title="Structure rules">
+    - The RRULE string must begin with the `DTSTART` attribute.
+    - At least one `RRULE` entry must be present.
+    - Only a single `DTSTART:` component is allowed per string.
+    - `RDATE` and `EXDATE` are not supported.
+  </Accordion>
+  <Accordion title="Per-rule constraints">
+    - `INTERVAL` is required in every rule.
+    - `FREQ=SECONDLY` is not allowed.
+    - `BYDAY` with a numeric prefix (e.g. `1MO`) is not allowed.
+    - `COUNT` and `UNTIL` cannot both appear in the same rule.
+    - `COUNT` cannot exceed `999`.
+  </Accordion>
+</AccordionGroup>
+
+## Complex RRULE examples
+
+The examples below demonstrate how to express more advanced recurrence patterns using `RRULE` and `EXRULE` together.
+
+<AccordionGroup>
+  <Accordion title="Every day except April 30th">
+    ```text
+    DTSTART;TZID=US/Eastern:20230428T170000 RRULE:INTERVAL=1;FREQ=DAILY EXRULE:INTERVAL=1;FREQ=DAILY;BYMONTH=4;BYMONTHDAY=30
+    ```
+  </Accordion>
+  <Accordion title="Every 5 minutes, except Mondays from 5–7 pm">
+    ```text
+    DTSTART;TZID=America/New_York:20220418T164500 RRULE:INTERVAL=5;FREQ=MINUTELY EXRULE:FREQ=MINUTELY;INTERVAL=5;BYDAY=MO;BYHOUR=17,18
+    ```
+  </Accordion>
+  <Accordion title="Every 15 minutes, Monday–Friday, 10:01 am–6:02 pm">
+    ```text
+    DTSTART;TZID=America/New_York:20220417T100100 RRULE:INTERVAL=15;FREQ=MINUTELY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=10,11,12,13,14,15,16,17,18 EXRULE:INTERVAL=15;FREQ=MINUTELY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=18;BYMINUTE=3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,34,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59
+    ```
+  </Accordion>
+  <Accordion title="Any Saturday whose day of the month falls between 12 and 18">
+    ```text
+    DTSTART:20191219T130551Z RRULE:FREQ=MONTHLY;INTERVAL=1;BYDAY=SA;BYMONTHDAY=12,13,14,15,16,17,18
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## How scheduling works internally
+
+When a `Schedule` is saved with a valid `rrule`, Ascender uses the `dateutil` library to expand the full list of occurrences and stores three derived values in the database:
+
+| Field       | Value stored                                                      |
+| ----------- | ----------------------------------------------------------------- |
+| `dtstart`   | First occurrence in the list, coerced to UTC                      |
+| `dtend`     | Last occurrence in the list, coerced to UTC                       |
+| `next_run`  | Next occurrence after the current time, coerced to UTC            |
+
+A Celery periodic task (celerybeat) polls the database every 30 seconds. It queries for schedules where `next_run` falls between the last scheduler runtime and now, launches a job for each match, and then advances `next_run` to the following occurrence.

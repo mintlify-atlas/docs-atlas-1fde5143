@@ -1,0 +1,157 @@
+---
+title: "Execution Environments"
+description: Container-based isolation for consistent, reproducible Ansible job execution
+---
+
+All jobs in Ascender run inside containers. The container images used for this purpose are called Execution Environments (EEs). EEs bundle together Ansible, its dependencies, and any collections or Python libraries your playbooks require, ensuring every job runs in a predictable, isolated environment regardless of what is installed on the Ascender host.
+
+The Execution Environment model has an `image` field that stores the container image identifier. The job detail view links to the execution environment that the job used.
+
+## Global vs organization-scoped EEs
+
+EEs in Ascender can be scoped to an organization or defined globally.
+
+| Scope | API value | Who can create | Visibility |
+|---|---|---|---|
+| Organization-scoped | `organization` field set to an org ID | Users with the org's `execution_environment_admin_role` | Available to jobs within that organization |
+| Global | `organization` is `null` | Superusers only | Available to all jobs as fallback defaults |
+
+## EE precedence order
+
+When a job, ad hoc command, or inventory update starts, Ascender selects an execution environment using the following priority list. The first match is used.
+
+1. The `execution_environment` defined on the template (job template or inventory source) that spawned the job
+2. The `default_environment` defined on the project that the job uses
+3. The `default_environment` defined on the organization of the job
+4. The `default_environment` defined on the organization of the inventory the job uses
+5. The current `DEFAULT_EXECUTION_ENVIRONMENT` setting (configurable at `/api/v2/settings/jobs/`)
+6. Any image from the `GLOBAL_JOB_EXECUTION_ENVIRONMENTS` setting
+7. Any other global EE
+
+If more than one EE matches criteria 6 or 7, the most recently created one is used.
+
+<Note>
+Project updates always use the control plane EE, regardless of the precedence list above. The control plane EE corresponds to the `CONTROL_PLANE_EXECUTION_ENVIRONMENT` setting.
+</Note>
+
+## Pre-created EEs
+
+Installers must run the following management command to populate the system with the EEs required for Ascender to function:
+
+```bash
+awx-manage register_default_execution_environments
+```
+
+This command creates:
+
+- **The control plane EE** — defined by the `CONTROL_PLANE_EXECUTION_ENVIRONMENT` setting. Used for project updates and internal Ascender operations.
+- **Global job EEs** — all images listed in the `GLOBAL_JOB_EXECUTION_ENVIRONMENTS` setting. Used as fallback execution environments for jobs.
+
+All EEs created by this command are global EEs (organization is `null`). This command must be run for Ascender to be functional.
+
+## Creating and using EEs
+
+<Steps>
+  <Step title="Create an EE via the UI">
+    Navigate to **Execution Environments** and click **Add**. Provide the image identifier (for example, `quay.io/ansible/awx-ee:latest`) and optionally associate it with an organization.
+  </Step>
+
+  <Step title="Create an EE via the API">
+    ```bash
+    # Create a global EE (superuser only)
+    curl -sX POST https://ascender.example.com/api/v2/execution_environments/ \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "My Custom EE",
+        "image": "registry.example.com/my-ee:1.0.0",
+        "organization": null
+      }'
+
+    # Create an organization-scoped EE
+    curl -sX POST https://ascender.example.com/api/v2/execution_environments/ \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "Networking EE",
+        "image": "registry.example.com/network-ee:2.0.0",
+        "organization": 3
+      }'
+    ```
+  </Step>
+
+  <Step title="Assign an EE to a job template">
+    Set the `execution_environment` field on a job template to the EE's ID. This makes the EE the first choice in the precedence order for any job launched from that template.
+
+    ```bash
+    curl -sX PATCH https://ascender.example.com/api/v2/job_templates/42/ \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{"execution_environment": 5}'
+    ```
+  </Step>
+</Steps>
+
+## Building EEs with ansible-builder
+
+To create a custom EE image that includes specific collections, Python packages, or system libraries, use the `ansible-builder` tool.
+
+```bash
+pip install ansible-builder
+```
+
+Create a definition file (`execution-environment.yml`):
+
+```yaml
+version: 3
+dependencies:
+  galaxy:
+    collections:
+      - name: community.aws
+        version: ">=5.0.0"
+  python:
+    - boto3
+    - botocore
+  system:
+    - libssl-dev [platform:rpm]
+```
+
+Build the image:
+
+```bash
+ansible-builder build \
+  --tag registry.example.com/my-ee:1.0.0 \
+  --file execution-environment.yml
+```
+
+Push the image to a container registry that Ascender can pull from, then register it as an EE in Ascender.
+
+For full details on writing `ansible-builder` definition files, see the [Ansible Builder documentation](https://ansible.readthedocs.io/projects/builder/en/latest/).
+
+## Migrating from custom virtual environments
+
+If you installed dependencies inside custom virtual environments in a prior release, use the following management commands to help migrate them into EEs:
+
+<Steps>
+  <Step title="List existing custom virtual environments">
+    ```bash
+    awx-manage list_custom_venvs
+    ```
+  </Step>
+
+  <Step title="View associations between venvs and job templates or organizations">
+    ```bash
+    awx-manage custom_venv_associations
+    ```
+  </Step>
+
+  <Step title="Export a virtual environment's package list">
+    ```bash
+    awx-manage export_custom_venv -q <venv_path>
+    ```
+
+    The output of this command can serve as a starting point for writing an `ansible-builder` definition file.
+  </Step>
+</Steps>
+
+Run these commands in order and read the help text for each (`--help`) to understand the required arguments.

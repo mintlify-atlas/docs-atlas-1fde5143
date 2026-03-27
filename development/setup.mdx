@@ -1,0 +1,534 @@
+---
+title: "Development Setup"
+description: Set up a local Ascender development environment using Docker or Kubernetes
+---
+
+Ascender provides three supported approaches for running a local development environment: Docker Compose, kind (Kubernetes in Docker), and minikube. Choose the method that best fits your operating system and workflow.
+
+## Prerequisites
+
+<CardGroup cols={3}>
+  <Card title="Docker setup" icon="docker">
+    Rocky Linux 9.x (recommended). Requires Docker CE, docker-compose-plugin, `git`, `make`, `ansible-core`, and `npm`.
+  </Card>
+  <Card title="kind setup" icon="box">
+    Tested on macOS and Fedora with Docker. Requires [kind](https://kind.sigs.k8s.io/docs/user/quick-start/), Docker, `kubectl`, `ansible-core`, and `pip install openshift`.
+  </Card>
+  <Card title="minikube setup" icon="server">
+    Tested on Linux only. Requires [minikube](https://minikube.sigs.k8s.io/docs/start/), Docker, `kubectl`, `ansible-core`, and `pip install openshift`.
+  </Card>
+</CardGroup>
+
+<Tabs>
+  <Tab title="Docker">
+    ## Setting up with Docker
+
+    <Note>
+      These instructions assume Rocky Linux 9.x (tested on Rocky 9.5). Using Rocky 9 is recommended for contributors, but you can adapt the steps for other operating systems — adjust package manager and service commands as needed.
+    </Note>
+
+    <Steps>
+      <Step title="Update the system">
+        Start with a fully updated Rocky 9 installation.
+
+        ```bash
+        dnf update -y
+        reboot
+        ```
+      </Step>
+
+      <Step title="Install Docker CE and docker-compose-plugin">
+        ```bash
+        dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+        dnf install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+        ```
+      </Step>
+
+      <Step title="Enable and start Docker">
+        ```bash
+        systemctl enable docker
+        systemctl start docker
+        ```
+      </Step>
+
+      <Step title="Link the docker-compose binary">
+        ```bash
+        ln -s /usr/libexec/docker/cli-plugins/docker-compose /usr/bin/docker-compose
+        ```
+      </Step>
+
+      <Step title="Install build dependencies">
+        ```bash
+        dnf install -y git make ansible-core npm
+        ```
+      </Step>
+
+      <Step title="Add your GitHub SSH key">
+        Add your SSH key to the machine (ensure it is `chmod 600`) and register it at [https://github.com/settings/keys](https://github.com/settings/keys).
+      </Step>
+
+      <Step title="Clone the repository">
+        ```bash
+        git clone git@github.com:ctrliq/ascender.git
+        ```
+      </Step>
+
+      <Step title="Open required ports">
+        The NPM dev server runs on port **3001** and the API runs on port **8043**.
+
+        ```bash
+        systemctl stop firewalld
+        systemctl disable firewalld
+        ```
+      </Step>
+
+      <Step title="Create helper scripts">
+        Create a script to start the Docker containers:
+
+        ```bash
+        cat << EOF > ~/start_containers.sh
+        #!/bin/bash
+        cd ascender
+        export RECEPTOR_IMAGE=quay.io/ansible/receptor:v1.4.9
+        make docker-compose-build
+        make docker-compose
+        EOF
+        ```
+
+        Create a script to start the NPM dev server:
+
+        ```bash
+        cat << EOF > ~/start_npm.sh
+        #!/bin/bash
+        cd ascender
+        #npm --prefix=awx/ui install
+        # If using openssl-3.0.7 or earlier, uncomment the next line and comment out the one after it.
+        export NODE_OPTIONS=--openssl-legacy-provider; npm --prefix=awx/ui start
+        #npm --prefix=awx/ui start
+        EOF
+        ```
+
+        Make both scripts executable:
+
+        ```bash
+        chmod +x ~/start_containers.sh
+        chmod +x ~/start_npm.sh
+        ```
+      </Step>
+
+      <Step title="Start the environment">
+        In one terminal, start the containers:
+
+        ```bash
+        ~/start_containers.sh
+        ```
+
+        Once the containers are up, open a new terminal and start the UI dev server:
+
+        ```bash
+        ~/start_npm.sh
+        ```
+      </Step>
+    </Steps>
+
+    ### Default admin password
+
+    After migrations complete, the container generates a random password for the `admin` user and prints it to the logs:
+
+    ```
+    tools_awx_1   | Superuser created successfully.
+    tools_awx_1   | Admin password: vHwSodfHzdssZwQduUrAYMn
+    ```
+
+    <Note>
+      If you change the admin password after first boot, the logs will still show the original randomly generated password. Use the password you set, not the one shown in logs.
+    </Note>
+
+    Once the NPM server is running, log in to Ascender at the IP and port shown in the NPM output.
+  </Tab>
+
+  <Tab title="kind">
+    ## Setting up with kind
+
+    <Note>
+      This environment has been tested on macOS and Fedora with Docker.
+    </Note>
+
+    <Steps>
+      <Step title="Install kind">
+        If you do not already have kind, install it from [https://kind.sigs.k8s.io/docs/user/quick-start/](https://kind.sigs.k8s.io/docs/user/quick-start/).
+      </Step>
+
+      <Step title="Create a kind cluster config">
+        Create a `kind-cluster.yaml` file, replacing `/path/to/awx` with the absolute path to your Ascender source tree:
+
+        ```yaml kind-cluster.yaml
+        kind: Cluster
+        apiVersion: kind.x-k8s.io/v1alpha4
+        nodes:
+        - role: control-plane
+          extraMounts:
+          - hostPath: /path/to/awx
+            containerPath: /awx_devel
+          extraPortMappings:
+          - containerPort: 30080
+            hostPort: 30080
+        ```
+      </Step>
+
+      <Step title="Start the kind cluster">
+        ```bash
+        kind create cluster --config kind-cluster.yaml
+        ```
+      </Step>
+
+      <Step title="Verify the source tree is mounted">
+        ```bash
+        docker exec -it kind-control-plane ls /awx_devel
+        ```
+      </Step>
+
+      <Step title="Install the Python openshift client">
+        ```bash
+        pip install openshift
+        ```
+      </Step>
+
+      <Step title="Deploy the AWX Operator">
+        Clone the [awx-operator](https://github.com/ansible/awx-operator) repository. If you are not modifying the operator, check out the latest release from [https://github.com/ansible/awx-operator/releases](https://github.com/ansible/awx-operator/releases) and follow the operator's README for a basic install.
+
+        If you need to build and deploy a custom operator image:
+
+        ```bash
+        # Run in the awx-operator repo on the branch you want to use
+        export IMAGE_TAG_BASE=quay.io/<username>/awx-operator
+        make docker-build docker-push deploy
+        ```
+
+        Verify the operator is running:
+
+        ```bash
+        kubectl get deployments
+        ```
+
+        Expected output:
+
+        ```
+        NAME                              READY   UP-TO-DATE   AVAILABLE   AGE
+        awx-operator-controller-manager   1/1     1            1           16h
+        ```
+      </Step>
+
+      <Step title="Deploy Ascender into the kind cluster">
+        From the root of the awx-operator repository:
+
+        ```bash
+        ansible-playbook ansible/instantiate-awx-deployment.yml \
+            -e development_mode=yes \
+            -e image=ghcr.io/ansible/awx_kube_devel \
+            -e image_version=devel \
+            -e image_pull_policy=Always \
+            -e service_type=nodeport \
+            -e namespace=awx \
+            -e nodeport_port=30080
+        ```
+
+        Verify the deployment:
+
+        ```bash
+        kubectl get deployments
+        kubectl get pods
+        ```
+      </Step>
+    </Steps>
+
+    ### Custom Ascender development image for kind
+
+    If you need to test changes to the Dockerfile, build and push a custom image first:
+
+    ```bash
+    export DEV_DOCKER_TAG_BASE=quay.io/<USERNAME>
+    export COMPOSE_TAG=<IMAGE_TAG>
+    ```
+
+    From the root of the Ascender repo:
+
+    ```bash
+    make awx-kube-dev-build
+    docker push $DEV_DOCKER_TAG_BASE/awx_kube_devel:$COMPOSE_TAG
+    ```
+
+    Then deploy using the custom image:
+
+    ```bash
+    ansible-playbook ansible/instantiate-awx-deployment.yml \
+        -e development_mode=yes \
+        -e image=$DEV_DOCKER_TAG_BASE/awx_kube_devel \
+        -e image_version=$COMPOSE_TAG \
+        -e image_pull_policy=Always \
+        -e service_type=nodeport \
+        -e namespace=$NAMESPACE
+    ```
+
+    To iterate on Dockerfile changes, rebuild and push the image, then delete the Ascender pod. A new pod will respawn automatically.
+
+    ### Accessing Ascender (kind)
+
+    Open `http://localhost:30080` in your browser.
+
+    Retrieve the admin password:
+
+    ```bash
+    kubectl get secrets awx-admin-password -o json | jq '.data.password' | xargs | base64 -d
+    ```
+
+    Tail logs:
+
+    ```bash
+    # Task container
+    kubectl logs -f deployment/awx-task -n awx -c awx-task
+
+    # Web container
+    kubectl logs -f deployment/awx-web -n awx -c awx-web
+    ```
+
+    <Tip>
+      If there are multiple replicas, use [stern](https://github.com/wercker/stern) to tail logs across all replicas simultaneously.
+    </Tip>
+
+    Exec into the task container:
+
+    ```bash
+    kubectl exec -it deployment/awx -n awx -c awx-task bash
+    ```
+
+    If the application crashes due to a syntax error or fatal problem, you will see `"no python application"` in the web container. Delete the control plane pod to recover:
+
+    ```bash
+    oc delete pod -l app.kubernetes.io/component=awx
+    ```
+  </Tab>
+
+  <Tab title="minikube">
+    ## Setting up with minikube
+
+    <Note>
+      This environment has only been tested on Linux.
+    </Note>
+
+    <Steps>
+      <Step title="Install minikube">
+        If you do not already have minikube, install it from [https://minikube.sigs.k8s.io/docs/start/](https://minikube.sigs.k8s.io/docs/start/).
+      </Step>
+
+      <Step title="Start minikube with the source tree mounted">
+        Replace `/path/to/awx` with the absolute path to your Ascender source tree.
+
+        ```bash
+        minikube start \
+            --mount \
+            --mount-string="/path/to/awx:/awx_devel" \
+            --cpus=4 \
+            --memory=8g \
+            --addons=ingress
+        ```
+      </Step>
+
+      <Step title="Verify the source tree is mounted">
+        ```bash
+        minikube ssh
+        ls -la /awx_devel
+        ```
+      </Step>
+
+      <Step title="Install the Python openshift client">
+        ```bash
+        pip install openshift
+        ```
+      </Step>
+
+      <Step title="Deploy the AWX Operator">
+        Clone the [awx-operator](https://github.com/ansible/awx-operator) repository. If you are not modifying the operator, check out the latest release from [https://github.com/ansible/awx-operator/releases](https://github.com/ansible/awx-operator/releases) and follow the operator's README for a basic install.
+
+        If you need to build and deploy a custom operator image:
+
+        ```bash
+        # Run in the awx-operator repo on the branch you want to use
+        export IMAGE_TAG_BASE=quay.io/<username>/awx-operator
+        export VERSION=<custom-tag>
+        make docker-build
+        docker push ${IMAGE_TAG_BASE}:${VERSION}
+        ```
+      </Step>
+
+      <Step title="Deploy Ascender into minikube">
+        From the root of the awx-operator repository:
+
+        ```bash
+        ansible-playbook ansible/instantiate-awx-deployment.yml \
+            -e development_mode=yes \
+            -e image=ghcr.io/ansible/awx_kube_devel \
+            -e image_version=devel \
+            -e image_pull_policy=Always \
+            -e service_type=nodeport \
+            -e namespace=$NAMESPACE
+        ```
+
+        Verify the deployment:
+
+        ```bash
+        kubectl get deployments
+        kubectl get pods
+        ```
+
+        Expected output:
+
+        ```
+        NAME                              READY   UP-TO-DATE   AVAILABLE   AGE
+        awx                               1/1     1            1           16h
+        awx-operator-controller-manager   1/1     1            1           16h
+        ```
+      </Step>
+    </Steps>
+
+    ### Custom Ascender development image for minikube
+
+    Building the image and pushing it to a registry is faster than using `minikube cache add` for large images.
+
+    From the root of the Ascender repo:
+
+    ```bash
+    make awx-kube-dev-build
+    docker push ghcr.io/ansible/awx_kube_devel:${COMPOSE_TAG}
+    ```
+
+    Then deploy using the custom image from the root of the awx-operator repo:
+
+    ```bash
+    ansible-playbook ansible/instantiate-awx-deployment.yml \
+        -e development_mode=yes \
+        -e image=ghcr.io/ansible/awx_kube_devel \
+        -e image_version=${COMPOSE_TAG} \
+        -e image_pull_policy=Always \
+        -e service_type=nodeport \
+        -e namespace=$NAMESPACE
+    ```
+
+    To iterate on Dockerfile changes, rebuild and push the image, then delete the Ascender pod. A new pod will respawn automatically.
+
+    ### Accessing Ascender (minikube)
+
+    Get the service URL:
+
+    ```bash
+    minikube service awx-service --url
+    ```
+
+    Retrieve the admin password:
+
+    ```bash
+    kubectl get secrets awx-admin-password -o json | jq '.data.password' | xargs | base64 -d
+    ```
+
+    Tail logs (find the pod name first with `kubectl get pods`):
+
+    ```bash
+    # Task container
+    kubectl logs -f awx-56fbfbb6c8-jkhzl -n awx -c awx-task
+
+    # Web container
+    kubectl logs -f awx-56fbfbb6c8-jkhzl -n awx -c awx-web
+    ```
+
+    Exec into the task container:
+
+    ```bash
+    kubectl exec -it awx-56fbfbb6c8-k6p82 -c awx-task bash
+    ```
+
+    If the application crashes due to a syntax error or fatal problem, delete the pod to recover:
+
+    ```bash
+    kubectl delete pod awx-56fbfbb6c8-k6p82
+    ```
+  </Tab>
+</Tabs>
+
+## Key make targets
+
+The following `make` targets cover the most common development tasks. Run them from the root of the Ascender repository.
+
+| Target | Description |
+|---|---|
+| `make docker-compose-build` | Build the `ascender_devel` Docker image for the Compose environment |
+| `make docker-compose` | Start the full Docker Compose development environment |
+| `make docker-compose-up` | Start containers without re-running initialization playbooks |
+| `make docker-compose-down` | Stop and remove Compose containers |
+| `make docker-clean` | Remove Compose containers and development images |
+| `make awx-kube-dev-build` | Build the `ascender_kube_devel` image for Kubernetes development |
+| `make requirements` | Install Python requirements into the virtualenv |
+| `make requirements_dev` | Install Python requirements including dev dependencies |
+| `make develop` | Install the `awx` package in editable/development mode |
+| `make migrate` | Apply Django database migrations |
+| `make refresh` | Clean, reinstall requirements, and re-run migrations |
+| `make ui-devel` | Build the UI for development |
+| `make ui-lint` | Run UI linting and Prettier checks |
+| `make api-lint` | Run `black` (check mode), `flake8`, and `yamllint` |
+
+## Running tests
+
+### Backend unit tests (Docker)
+
+<Steps>
+  <Step title="Start the containers">
+    ```bash
+    ~/start_containers.sh
+    ```
+  </Step>
+  <Step title="Do not start the NPM dev server">
+    Tests do not require the UI to be running.
+  </Step>
+  <Step title="Enter the AWX container">
+    ```bash
+    docker exec -it tools_awx_1 /bin/bash
+    ```
+  </Step>
+  <Step title="Navigate to the test directory and run tests">
+    ```bash
+    cd tools/docker-compose
+    ./start_tests.sh test_coverage
+    ```
+  </Step>
+</Steps>
+
+### Backend unit tests (make)
+
+```bash
+# Run all API unit tests in parallel
+make test
+
+# Run without parallel execution (slower but safer)
+make test-serial
+
+# Run with limited parallelism (2 workers)
+make test-safe
+
+# Run unit tests only (no functional tests)
+make test_unit
+
+# Run with coverage reporting
+make test_coverage
+
+# Generate HTML coverage report (into htmlcov/)
+make coverage_html
+```
+
+### UI tests
+
+```bash
+# Run UI unit tests
+make ui-test
+
+# Run UI linting and Prettier checks
+make ui-lint
+```

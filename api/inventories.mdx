@@ -1,0 +1,295 @@
+---
+title: "Inventories API"
+description: "Manage inventories, hosts, groups, inventory sources, and constructed inventories via the Ascender REST API."
+keywords: ["inventories", "hosts", "groups", "inventory sources", "constructed inventory", "api"]
+---
+
+Inventories define the set of hosts that Ascender can target with Ansible playbooks. Ascender supports static inventories, dynamic inventory sources (AWS, GCP, Azure, and more), and constructed inventories that derive hosts from other inventories using filters.
+
+## Endpoints
+
+### Inventories
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/inventories/` | List all inventories |
+| `POST` | `/api/v2/inventories/` | Create an inventory |
+| `GET` | `/api/v2/inventories/{id}/` | Retrieve an inventory |
+| `PATCH` | `/api/v2/inventories/{id}/` | Partially update an inventory |
+| `PUT` | `/api/v2/inventories/{id}/` | Replace an inventory |
+| `DELETE` | `/api/v2/inventories/{id}/` | Delete an inventory |
+| `GET` | `/api/v2/inventories/{id}/hosts/` | List hosts in the inventory |
+| `GET` | `/api/v2/inventories/{id}/groups/` | List groups in the inventory |
+| `GET` | `/api/v2/inventories/{id}/root_groups/` | List top-level groups |
+| `GET` | `/api/v2/inventories/{id}/inventory_sources/` | List inventory sources |
+| `POST` | `/api/v2/inventories/{id}/update_inventory_sources/` | Sync all inventory sources |
+| `GET` | `/api/v2/inventories/{id}/variable_data/` | Get inventory variables |
+| `GET` | `/api/v2/inventories/{id}/script/` | Get inventory as a script |
+| `GET` | `/api/v2/inventories/{id}/tree/` | Get group hierarchy tree |
+| `GET` | `/api/v2/inventories/{id}/job_templates/` | List job templates using this inventory |
+| `GET` | `/api/v2/inventories/{id}/ad_hoc_commands/` | List ad-hoc commands |
+| `GET` | `/api/v2/inventories/{id}/input_inventories/` | List source inventories (constructed only) |
+| `GET` | `/api/v2/inventories/{id}/instance_groups/` | Manage instance groups |
+| `GET` | `/api/v2/inventories/{id}/labels/` | Manage labels |
+| `POST` | `/api/v2/inventories/{id}/copy/` | Copy an inventory |
+
+### Constructed inventories
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/constructed_inventories/` | List all constructed inventories |
+| `POST` | `/api/v2/constructed_inventories/` | Create a constructed inventory |
+| `GET` | `/api/v2/constructed_inventories/{id}/` | Retrieve a constructed inventory |
+| `PATCH` | `/api/v2/constructed_inventories/{id}/` | Update a constructed inventory |
+| `DELETE` | `/api/v2/constructed_inventories/{id}/` | Delete a constructed inventory |
+
+### Hosts
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/hosts/` | List all hosts |
+| `POST` | `/api/v2/hosts/` | Create a host |
+| `GET` | `/api/v2/hosts/{id}/` | Retrieve a host |
+| `PATCH` | `/api/v2/hosts/{id}/` | Update a host |
+| `DELETE` | `/api/v2/hosts/{id}/` | Delete a host |
+| `GET` | `/api/v2/hosts/{id}/groups/` | List groups for a host |
+| `GET` | `/api/v2/hosts/{id}/ansible_facts/` | Get last collected facts |
+
+### Groups
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/groups/` | List all groups |
+| `POST` | `/api/v2/groups/` | Create a group |
+| `GET` | `/api/v2/groups/{id}/` | Retrieve a group |
+| `PATCH` | `/api/v2/groups/{id}/` | Update a group |
+| `DELETE` | `/api/v2/groups/{id}/` | Delete a group |
+| `GET` | `/api/v2/groups/{id}/hosts/` | List hosts in this group |
+| `GET` | `/api/v2/groups/{id}/children/` | List child groups |
+
+### Inventory sources
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/inventory_sources/` | List all inventory sources |
+| `POST` | `/api/v2/inventory_sources/` | Create an inventory source |
+| `GET` | `/api/v2/inventory_sources/{id}/` | Retrieve an inventory source |
+| `PATCH` | `/api/v2/inventory_sources/{id}/` | Update an inventory source |
+| `DELETE` | `/api/v2/inventory_sources/{id}/` | Delete an inventory source |
+| `POST` | `/api/v2/inventory_sources/{id}/update/` | Trigger a sync |
+| `GET` | `/api/v2/inventory_sources/{id}/inventory_updates/` | List past sync jobs |
+| `GET` | `/api/v2/inventory_sources/{id}/schedules/` | Manage schedules |
+| `GET` | `/api/v2/inventory_sources/{id}/hosts/` | List hosts discovered by this source |
+| `GET` | `/api/v2/inventory_sources/{id}/groups/` | List groups discovered by this source |
+
+### Bulk host operations
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/v2/bulk/host_create/` | Create multiple hosts in one request |
+| `POST` | `/api/v2/bulk/host_delete/` | Delete multiple hosts in one request |
+
+## Request fields
+
+### Inventory
+
+<ParamField body="name" type="string" required>
+  Name of the inventory. Must be unique within the organization.
+</ParamField>
+
+<ParamField body="description" type="string" default='""'>
+  Optional description.
+</ParamField>
+
+<ParamField body="organization" type="integer" required>
+  ID of the owning organization.
+</ParamField>
+
+<ParamField body="kind" type="string" default='""'>
+  Inventory kind. Empty string for a standard inventory, `smart` for a Smart Inventory (deprecated), or `constructed` for a Constructed Inventory.
+</ParamField>
+
+<ParamField body="host_filter" type="string">
+  For smart inventories: a filter expression that selects hosts from other inventories.
+</ParamField>
+
+<ParamField body="variables" type="string" default='""'>
+  Global inventory variables in YAML or JSON format.
+</ParamField>
+
+<ParamField body="prevent_instance_group_fallback" type="boolean" default="false">
+  When `true`, do not inherit instance groups from the organization.
+</ParamField>
+
+### Host
+
+<ParamField body="name" type="string" required>
+  Hostname or IP address. Must be unique within the inventory.
+</ParamField>
+
+<ParamField body="description" type="string" default='""'>
+  Optional description.
+</ParamField>
+
+<ParamField body="inventory" type="integer" required>
+  ID of the inventory this host belongs to.
+</ParamField>
+
+<ParamField body="enabled" type="boolean" default="true">
+  Whether the host is active and can be targeted by jobs.
+</ParamField>
+
+<ParamField body="variables" type="string" default='""'>
+  Host variables in YAML or JSON format.
+</ParamField>
+
+### Inventory source
+
+<ParamField body="name" type="string" required>
+  Name of the inventory source.
+</ParamField>
+
+<ParamField body="inventory" type="integer" required>
+  ID of the parent inventory.
+</ParamField>
+
+<ParamField body="source" type="string" required>
+  Source type. One of: `file`, `constructed`, `scm`, `ec2`, `gce`, `azure_rm`, `vmware`, `satellite6`, `openstack`, `rhv`, `controller`, `insights`.
+</ParamField>
+
+<ParamField body="source_path" type="string" default='""'>
+  For `scm` sources: path to the inventory file or directory within the project.
+</ParamField>
+
+<ParamField body="source_project" type="integer">
+  For `scm` sources: ID of the project that contains the inventory file.
+</ParamField>
+
+<ParamField body="credential" type="integer">
+  ID of the credential used to authenticate with the cloud provider.
+</ParamField>
+
+<ParamField body="source_vars" type="string" default='""'>
+  Additional variables passed to the inventory plugin, in YAML or JSON format.
+</ParamField>
+
+<ParamField body="overwrite" type="boolean" default="false">
+  Overwrite existing hosts and groups not returned by the inventory source on sync.
+</ParamField>
+
+<ParamField body="overwrite_vars" type="boolean" default="false">
+  Overwrite host and group variables with values from the inventory source on sync.
+</ParamField>
+
+<ParamField body="update_on_launch" type="boolean" default="false">
+  Automatically sync this source before each job that uses the inventory.
+</ParamField>
+
+<ParamField body="update_cache_timeout" type="integer" default="0">
+  Minimum age in seconds before `update_on_launch` triggers a new sync.
+</ParamField>
+
+<ParamField body="enabled_value" type="string" default='""'>
+  When `enabled_var` is set, only hosts with this value for that variable will be marked enabled.
+</ParamField>
+
+<ParamField body="enabled_var" type="string" default='""'>
+  Host variable name used to determine whether a host is enabled.
+</ParamField>
+
+## Examples
+
+### Create an inventory
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/inventories/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Production",
+    "organization": 1,
+    "variables": "---\nansible_python_interpreter: /usr/bin/python3"
+  }'
+```
+
+### Add a host to an inventory
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/hosts/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "web-01.example.com",
+    "inventory": 5,
+    "enabled": true,
+    "variables": "{\"ansible_port\": 22}"
+  }'
+```
+
+### Create an AWS EC2 inventory source
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/inventory_sources/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "AWS East",
+    "inventory": 5,
+    "source": "ec2",
+    "credential": 8,
+    "source_vars": "regions:\n  - us-east-1\nfilters:\n  tag:Environment: production",
+    "update_on_launch": true
+  }'
+```
+
+### Trigger an inventory source sync
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/inventory_sources/12/update/ \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Bulk create hosts
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/bulk/host_create/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "inventory": 5,
+    "hosts": [
+      {"name": "db-01.example.com", "variables": "{\"role\": \"database\"}"},
+      {"name": "db-02.example.com", "variables": "{\"role\": \"database\"}"},
+      {"name": "cache-01.example.com", "variables": "{\"role\": \"cache\"}"}
+    ]
+  }'
+```
+
+### Bulk delete hosts
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/bulk/host_delete/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "hosts": [42, 43, 44]
+  }'
+```
+
+### Create a constructed inventory
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/constructed_inventories/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Production Web Hosts",
+    "organization": 1,
+    "source_vars": "---\nplugin: constructed\nstrict: false\ngroups:\n  web_hosts: \"role == '\''web'\''\"\n",
+    "input_inventories": [5, 6]
+  }'
+```
+
+<Info>
+  Constructed inventories re-evaluate their host membership each time they are used in a job. They do not require a separate sync step.
+</Info>

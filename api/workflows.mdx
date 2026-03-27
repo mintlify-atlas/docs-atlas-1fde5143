@@ -1,0 +1,293 @@
+---
+title: "Workflow Job Templates API"
+description: "Create and manage workflow job templates, nodes, and launches via the Ascender REST API."
+keywords: ["workflow", "workflow job template", "nodes", "api", "ansible"]
+---
+
+Workflow job templates chain multiple job templates, project syncs, and inventory updates into a conditional execution graph. Each node in the graph can branch based on success, failure, or always-run conditions.
+
+## Endpoints
+
+### Workflow job templates
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/workflow_job_templates/` | List all workflow job templates |
+| `POST` | `/api/v2/workflow_job_templates/` | Create a workflow job template |
+| `GET` | `/api/v2/workflow_job_templates/{id}/` | Retrieve a workflow job template |
+| `PATCH` | `/api/v2/workflow_job_templates/{id}/` | Partially update a workflow job template |
+| `PUT` | `/api/v2/workflow_job_templates/{id}/` | Replace a workflow job template |
+| `DELETE` | `/api/v2/workflow_job_templates/{id}/` | Delete a workflow job template |
+| `POST` | `/api/v2/workflow_job_templates/{id}/launch/` | Launch a workflow job |
+| `GET` | `/api/v2/workflow_job_templates/{id}/workflow_jobs/` | List workflow jobs run from this template |
+| `GET/POST` | `/api/v2/workflow_job_templates/{id}/workflow_nodes/` | List or create workflow nodes |
+| `GET/POST` | `/api/v2/workflow_job_templates/{id}/schedules/` | Manage schedules |
+| `GET/POST/DELETE` | `/api/v2/workflow_job_templates/{id}/survey_spec/` | Manage survey specification |
+| `GET/POST` | `/api/v2/workflow_job_templates/{id}/labels/` | Manage labels |
+| `GET/POST` | `/api/v2/workflow_job_templates/{id}/notification_templates_started/` | Notifications on start |
+| `GET/POST` | `/api/v2/workflow_job_templates/{id}/notification_templates_success/` | Notifications on success |
+| `GET/POST` | `/api/v2/workflow_job_templates/{id}/notification_templates_error/` | Notifications on failure |
+| `GET/POST` | `/api/v2/workflow_job_templates/{id}/notification_templates_approvals/` | Notifications for approval nodes |
+| `GET` | `/api/v2/workflow_job_templates/{id}/access_list/` | View access control list |
+| `GET` | `/api/v2/workflow_job_templates/{id}/object_roles/` | View object roles |
+| `POST` | `/api/v2/workflow_job_templates/{id}/copy/` | Copy a workflow job template |
+
+### Workflow job template nodes
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/workflow_job_template_nodes/` | List all nodes |
+| `POST` | `/api/v2/workflow_job_template_nodes/` | Create a node |
+| `GET` | `/api/v2/workflow_job_template_nodes/{id}/` | Retrieve a node |
+| `PATCH` | `/api/v2/workflow_job_template_nodes/{id}/` | Update a node |
+| `DELETE` | `/api/v2/workflow_job_template_nodes/{id}/` | Delete a node |
+| `GET/POST` | `/api/v2/workflow_job_template_nodes/{id}/success_nodes/` | Nodes to run on success |
+| `GET/POST` | `/api/v2/workflow_job_template_nodes/{id}/failure_nodes/` | Nodes to run on failure |
+| `GET/POST` | `/api/v2/workflow_job_template_nodes/{id}/always_nodes/` | Nodes that always run |
+
+## Workflow job template fields
+
+### Request
+
+<ParamField body="name" type="string" required>
+  Name of the workflow job template.
+</ParamField>
+
+<ParamField body="description" type="string" default='""'>
+  Optional description.
+</ParamField>
+
+<ParamField body="organization" type="integer">
+  ID of the owning organization.
+</ParamField>
+
+<ParamField body="inventory" type="integer">
+  Default inventory to apply to all nodes that do not specify their own.
+</ParamField>
+
+<ParamField body="limit" type="string" default='""'>
+  Host pattern limit applied to all nodes that do not specify their own.
+</ParamField>
+
+<ParamField body="scm_branch" type="string" default='""'>
+  Default SCM branch override for all nodes.
+</ParamField>
+
+<ParamField body="extra_vars" type="string" default='""'>
+  Extra variables (YAML or JSON) passed to all nodes.
+</ParamField>
+
+<ParamField body="survey_enabled" type="boolean" default="false">
+  Enable survey prompts before launch.
+</ParamField>
+
+<ParamField body="allow_simultaneous" type="boolean" default="false">
+  Allow multiple concurrent runs.
+</ParamField>
+
+<ParamField body="ask_inventory_on_launch" type="boolean" default="false">
+  Prompt for inventory at launch.
+</ParamField>
+
+<ParamField body="ask_limit_on_launch" type="boolean" default="false">
+  Prompt for limit at launch.
+</ParamField>
+
+<ParamField body="ask_scm_branch_on_launch" type="boolean" default="false">
+  Prompt for SCM branch at launch.
+</ParamField>
+
+<ParamField body="ask_variables_on_launch" type="boolean" default="false">
+  Prompt for extra variables at launch.
+</ParamField>
+
+<ParamField body="webhook_service" type="string" default='""'>
+  Webhook service integration. One of `github` or `gitlab`.
+</ParamField>
+
+## Workflow node fields
+
+Nodes are created separately under `/api/v2/workflow_job_template_nodes/` and linked to a parent template via `workflow_job_template`.
+
+<ParamField body="workflow_job_template" type="integer" required>
+  ID of the parent workflow job template.
+</ParamField>
+
+<ParamField body="unified_job_template" type="integer">
+  ID of the job template, project, inventory source, or workflow job template to run at this node.
+</ParamField>
+
+<ParamField body="identifier" type="string">
+  Unique identifier string for this node within the workflow. Used to reference the node in YAML-based workflow definitions.
+</ParamField>
+
+<ParamField body="all_parents_must_converge" type="boolean" default="false">
+  When `true`, this node only runs after **all** parent nodes have completed successfully. When `false`, the node runs when **any** qualifying parent completes.
+</ParamField>
+
+<ParamField body="inventory" type="integer">
+  Override the workflow's inventory for this node only.
+</ParamField>
+
+<ParamField body="extra_data" type="object">
+  Extra variables specific to this node's job run.
+</ParamField>
+
+<ParamField body="limit" type="string">
+  Host limit override for this node's job run.
+</ParamField>
+
+<ParamField body="scm_branch" type="string">
+  SCM branch override for this node's job run.
+</ParamField>
+
+### Node relationships
+
+After creating a node, link it to other nodes by POSTing the target node's ID to the relationship sub-resources:
+
+| Sub-resource | Trigger condition |
+|---|---|
+| `success_nodes` | Parent completed successfully |
+| `failure_nodes` | Parent failed |
+| `always_nodes` | Parent completed regardless of status |
+
+## Response fields
+
+<ResponseField name="id" type="integer" required>
+  Unique identifier.
+</ResponseField>
+
+<ResponseField name="type" type="string">
+  `workflow_job_template`.
+</ResponseField>
+
+<ResponseField name="url" type="string">
+  Canonical URL for this resource.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Name of the workflow job template.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Last known status.
+</ResponseField>
+
+<ResponseField name="last_job_run" type="string">
+  ISO 8601 timestamp of the most recent run, or `null`.
+</ResponseField>
+
+<ResponseField name="next_job_run" type="string">
+  ISO 8601 timestamp of the next scheduled run, or `null`.
+</ResponseField>
+
+<ResponseField name="related" type="object">
+  <Expandable title="properties">
+    <ResponseField name="workflow_nodes" type="string">URL to manage nodes.</ResponseField>
+    <ResponseField name="launch" type="string">URL to launch the workflow.</ResponseField>
+    <ResponseField name="workflow_jobs" type="string">URL to list workflow jobs.</ResponseField>
+    <ResponseField name="schedules" type="string">URL to manage schedules.</ResponseField>
+    <ResponseField name="notification_templates_approvals" type="string">URL to approval notifications.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Examples
+
+### Create a workflow job template
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/workflow_job_templates/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Full Deployment Pipeline",
+    "organization": 1,
+    "inventory": 2,
+    "extra_vars": "{\"env\": \"production\"}",
+    "ask_limit_on_launch": true
+  }'
+```
+
+```json response
+{
+  "id": 10,
+  "type": "workflow_job_template",
+  "url": "/api/v2/workflow_job_templates/10/",
+  "name": "Full Deployment Pipeline",
+  "status": "never updated",
+  "last_job_run": null,
+  "next_job_run": null
+}
+```
+
+</CodeGroup>
+
+### Add nodes to the workflow
+
+After creating the workflow template, add nodes to define the execution graph.
+
+<CodeGroup>
+
+```bash Create first node
+curl -s -X POST https://ascender.example.com/api/v2/workflow_job_template_nodes/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "workflow_job_template": 10,
+    "unified_job_template": 42,
+    "identifier": "run-tests"
+  }'
+```
+
+```bash Create second node
+curl -s -X POST https://ascender.example.com/api/v2/workflow_job_template_nodes/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "workflow_job_template": 10,
+    "unified_job_template": 43,
+    "identifier": "deploy-app"
+  }'
+```
+
+```bash Link nodes on success
+# Node 11 (deploy-app) runs only when node 10 (run-tests) succeeds
+curl -s -X POST https://ascender.example.com/api/v2/workflow_job_template_nodes/10/success_nodes/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"id": 11}'
+```
+
+</CodeGroup>
+
+### Launch a workflow
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/workflow_job_templates/10/launch/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "limit": "datacenter-east",
+    "extra_vars": {"version": "2.0.0"}
+  }'
+```
+
+```json response
+{
+  "workflow_job": 55,
+  "id": 55,
+  "type": "workflow_job",
+  "url": "/api/v2/workflow_jobs/55/",
+  "status": "pending"
+}
+```
+
+</CodeGroup>
+
+<Tip>
+  Use `all_parents_must_converge: true` on a node when you want it to act as a join point that waits for all upstream branches to complete before proceeding.
+</Tip>

@@ -1,0 +1,117 @@
+{
+  "projectType": "saas",
+  "projectName": "Ascender",
+  "projectDescription": "Ascender is a web-based automation platform providing a UI, REST API, and task engine for orchestrating Ansible playbooks at scale.",
+  "theme": "aspen",
+  "primaryColor": "#040404",
+  "lightColor": "#8c8c8c",
+  "darkColor": "#191920",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "concepts"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/job-templates",
+              "features/workflows",
+              "features/inventories",
+              "features/credentials",
+              "features/projects",
+              "features/execution-environments"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "operations/scheduling",
+              "operations/notifications",
+              "operations/clustering",
+              "operations/instance-groups"
+            ]
+          },
+          {
+            "group": "Security",
+            "pages": [
+              "security/rbac",
+              "security/authentication"
+            ]
+          },
+          {
+            "group": "Development",
+            "pages": [
+              "development/setup",
+              "development/contributing"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/overview",
+              "api/authentication"
+            ]
+          },
+          {
+            "group": "Resources",
+            "pages": [
+              "api/job-templates",
+              "api/workflows",
+              "api/inventories",
+              "api/credentials",
+              "api/projects",
+              "api/schedules",
+              "api/notifications",
+              "api/users-and-teams"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Web-based UI for managing and launching Ansible playbooks",
+    "RESTful API (v2) covering all automation resources",
+    "Role-Based Access Control (RBAC) for organizations, teams, and users",
+    "Workflow job templates for chaining jobs in conditional DAG pipelines",
+    "Execution Environments (container-based isolation for job runs)",
+    "Scheduled jobs via RFC5545 RRULE syntax",
+    "Multi-node clustering with load balancing and instance groups",
+    "Notification system (Email, Slack, Webhook, etc.) with Jinja templates",
+    "Credential management supporting SSH, cloud providers, Vault, and custom types",
+    "OAuth2, LDAP, SAML, TACACS+ authentication backends"
+  ],
+  "publicApiSurface": [
+    "GET/POST /api/v2/job_templates/",
+    "POST /api/v2/job_templates/{id}/launch/",
+    "GET/POST /api/v2/workflow_job_templates/",
+    "POST /api/v2/workflow_job_templates/{id}/launch/",
+    "GET/POST /api/v2/inventories/",
+    "GET/POST /api/v2/credentials/",
+    "GET/POST /api/v2/projects/",
+    "GET/POST /api/v2/schedules/",
+    "GET/POST /api/v2/notification_templates/",
+    "GET/POST /api/v2/organizations/",
+    "GET/POST /api/v2/users/",
+    "GET/POST /api/v2/teams/",
+    "GET/POST /api/v2/instance_groups/",
+    "GET/POST /api/v2/execution_environments/",
+    "GET /api/v2/ping/",
+    "GET /api/v2/metrics/",
+    "POST /api/v2/bulk/job_launch/",
+    "GET/POST /api/v2/workflow_job_template_nodes/"
+  ]
+}

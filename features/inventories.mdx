@@ -1,0 +1,158 @@
+---
+title: "Inventories"
+description: Manage the hosts and groups that your Ansible jobs run against
+---
+
+Ascender manages Inventories, Groups, and Hosts, and provides a RESTful interface that maps to static and dynamic Ansible inventories. Inventory data can be entered manually, or imported from external sources via Inventory Syncs.
+
+When an Inventory Sync runs, Ascender invokes `ansible-inventory` and parses its JSON output, saving discovered Hosts and Groups to the database.
+
+## Static inventories
+
+A static inventory is populated manually through the Ascender UI or API. You create Groups and Hosts directly, assigning host variables and group variables as needed. Static inventories are useful for smaller, stable environments where hosts do not change frequently.
+
+```bash
+# Create an inventory
+curl -sX POST https://ascender.example.com/api/v2/inventories/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Production",
+    "organization": 1,
+    "description": "Production hosts"
+  }'
+
+# Add a host to the inventory
+curl -sX POST https://ascender.example.com/api/v2/hosts/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "web1.example.com",
+    "inventory": 5,
+    "variables": "ansible_user: ec2-user"
+  }'
+
+# Add a group
+curl -sX POST https://ascender.example.com/api/v2/groups/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "webservers",
+    "inventory": 5
+  }'
+```
+
+## Dynamic inventories and inventory sources
+
+Dynamic inventories are populated via Inventory Sources, which pull host data from external systems on demand. Each inventory can have one or more sources attached to it.
+
+Cloud inventory sources use Ansible inventory plugins from the collections inside the execution environment where the inventory update runs. Ascender's default execution environment includes the needed collections.
+
+<CardGroup cols={2}>
+  <Card title="Amazon EC2" icon="cloud">
+    Uses the `amazon.aws.aws_ec2` inventory plugin. Credentials are injected as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.
+  </Card>
+  <Card title="Google Compute Engine" icon="cloud">
+    Uses GCE inventory collections. Credentials are injected via a service account JSON file and environment variables such as `GCE_EMAIL` and `GCE_PROJECT`.
+  </Card>
+  <Card title="Microsoft Azure" icon="cloud">
+    Uses Azure Resource Manager inventory. Credentials are injected as `AZURE_SUBSCRIPTION_ID`, `AZURE_CLIENT_ID`, and related variables.
+  </Card>
+  <Card title="VMware vCenter" icon="server">
+    Uses VMware inventory collections with `VMWARE_USER`, `VMWARE_PASSWORD`, and `VMWARE_HOST` environment variables.
+  </Card>
+  <Card title="SCM inventory" icon="code-branch">
+    Points to an inventory file or directory inside a project's source tree. Supports any inventory format that Ansible supports.
+  </Card>
+  <Card title="Custom scripts" icon="terminal">
+    Legacy inventory scripts. New deployments should prefer inventory plugins.
+  </Card>
+</CardGroup>
+
+### SCM inventory sources
+
+An SCM inventory source uses content from a project's source tree as an Ansible inventory. Specify these fields when creating the source:
+
+| Field | Description |
+|---|---|
+| `source` | Must be `"scm"` |
+| `source_project` | The project to use |
+| `source_path` | Relative path inside the project to a file or directory. Empty string (`""`) refers to the root directory |
+| `source_vars` | Environment variables passed when running the inventory update |
+
+The user needs the `use` role on the project to use it as an inventory source. To trigger project updates indirectly, they also need `update` permission on the project.
+
+<Note>
+If the SCM inventory source is configured to follow project updates, `update_on_launch` cannot be set to `true`. Use a workflow to sequence a project update followed by an inventory-consuming job template instead.
+</Note>
+
+### Writing your own inventory plugin file
+
+You can add an SCM inventory source pointing to a YAML file that specifies an inventory plugin. Apply a managed credential of the matching type to the inventory source so that secrets are injected as environment variables when the update runs.
+
+```yaml
+# Example: amazon.aws.aws_ec2 inventory plugin file in your project repo
+plugin: amazon.aws.aws_ec2
+regions:
+  - us-east-1
+keyed_groups:
+  - key: tags.Environment
+    prefix: env
+```
+
+## Constructed inventories
+
+A constructed inventory is a distinct inventory kind that derives its content from one or more existing "source" inventories using Jinja2 expressions. It is intended to supersede smart inventories.
+
+The constructed inventory always has exactly one inventory source associated with it. Two key fields are configured on that source:
+
+| Field | Description |
+|---|---|
+| `source_vars` | YAML defining the `constructed` plugin configuration — including `groups`, `compose`, and `strict` |
+| `limit` | Host pattern used to filter the resulting inventory |
+
+### Example
+
+Given two source inventories with hosts that have `account_alias` and `state` host variables:
+
+```yaml
+# source_vars for the constructed inventory source
+plugin: constructed
+strict: true
+use_vars_plugins: true
+groups:
+  shutdown: resolved_state == "shutdown"
+  shutdown_in_product_dev: resolved_state == "shutdown" and account_alias == "product_dev"
+compose:
+  resolved_state: state | default("running")
+```
+
+Setting `limit` to `shutdown_in_product_dev` causes jobs against this inventory to act only on hosts that match both conditions.
+
+The constructed inventory is always updated before a job runs (update-on-launch). A cache timeout can be configured if the update takes too long.
+
+<Tip>
+Set `strict: true` in your `source_vars` so that template rendering errors surface as inventory update failures rather than silently producing incorrect results. Increase `verbosity` to debug complex expressions.
+</Tip>
+
+Meta-variables such as `awx_inventory_name` and `awx_inventory_id` are automatically prepared by the server and can be used in filter expressions to distinguish between source inventories.
+
+## Groups and hosts management
+
+Use the following API endpoints to manage inventory contents:
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/v2/inventories/` | List inventories |
+| `POST /api/v2/inventories/` | Create an inventory |
+| `GET /api/v2/inventories/{id}/hosts/` | List hosts in an inventory |
+| `GET /api/v2/inventories/{id}/groups/` | List groups in an inventory |
+| `GET /api/v2/inventories/{id}/sources/` | List inventory sources |
+| `POST /api/v2/inventories/{id}/update_inventory_sources/` | Trigger sync of all sources |
+| `GET /api/v2/hosts/` | List all hosts across inventories |
+| `POST /api/v2/hosts/` | Create a host |
+| `GET /api/v2/groups/` | List all groups |
+| `POST /api/v2/groups/` | Create a group |
+| `POST /api/v2/groups/{id}/hosts/` | Add a host to a group |
+| `GET /api/v2/inventory_sources/{id}/` | Inspect an inventory source |
+| `POST /api/v2/inventory_sources/{id}/update/` | Trigger a sync for a specific source |

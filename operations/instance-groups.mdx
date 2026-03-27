@@ -1,0 +1,136 @@
+---
+title: "Instance Groups"
+description: Organize execution capacity and control where jobs run
+---
+
+Instance groups let you organize Ascender nodes into named pools of capacity. By assigning an instance group to a job template, inventory, or organization, you control which nodes are eligible to execute those jobs — without changing anything about the jobs themselves.
+
+## Creating an instance group
+
+POST to `/api/v2/instance_groups/` as a System Administrator:
+
+```text
+POST /api/v2/instance_groups/
+```
+
+```json
+{
+    "name": "production-workers"
+}
+```
+
+## Adding instances to a group
+
+Associate an existing `Instance` with an `Instance Group` by posting the instance's ID to the group's instances sub-resource:
+
+```text
+POST /api/v2/instance_groups/x/instances/
+```
+
+```json
+{"id": y}
+```
+
+Once added, the instance automatically reconfigures itself to listen on the group's work queue.
+
+<Note>
+  You can also associate from the other direction: `POST /api/v2/instances/x/instance_groups/`.
+</Note>
+
+## Instance group policies
+
+Policies let instances join groups automatically when they come online, without manual intervention each time you scale the cluster. Three optional fields on an `InstanceGroup` control this behavior:
+
+| Policy field                 | Type        | Behavior                                                                                                                                           |
+| ---------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `policy_instance_percentage` | 0–100       | Ensures this percentage of all active instances are in the group. New instances are added automatically until the percentage is met.                |
+| `policy_instance_minimum`    | integer     | Ensures at least this many instances are always in the group. If total available instances fall below the minimum, all instances are added.         |
+| `policy_instance_list`       | string list | A fixed list of instance names that are always members of this group.                                                                              |
+
+The percentage and minimum policies work together. For example, with `policy_instance_percentage=50` and `policy_instance_minimum=2`:
+
+- Start 6 instances → 3 are assigned (50%).
+- Scale down to 2 instances → both are assigned to satisfy the minimum of 2.
+
+Policies do not prevent an instance from belonging to multiple groups. To partition instances exclusively, set percentages that sum to 100 across your groups.
+
+<Tip>
+  When you add an instance directly via `POST /api/v2/instance_groups/x/instances/`, that instance is automatically added to the group's `policy_instance_list`. Manage these instances manually — they are not subject to automatic removal by percentage or minimum recalculations.
+</Tip>
+
+## Manually pinning instances to specific groups
+
+If you need an instance to belong **only** to a specific group and never be automatically pulled into other groups by percentage or minimum policies:
+
+<Steps>
+  <Step title="Add the instance to the target group's policy_instance_list">
+    ```text
+    PATCH /api/v2/instance_groups/N/
+    ```
+
+    ```json
+    {
+        "policy_instance_list": ["special-instance"]
+    }
+    ```
+  </Step>
+  <Step title="Set managed_by_policy to False on the instance">
+    ```text
+    PATCH /api/v2/instances/X/
+    ```
+
+    ```json
+    {
+        "managed_by_policy": false
+    }
+    ```
+
+    With `managed_by_policy` set to `false`, the instance will only belong to the groups you have manually assigned it to, and will never be added to other groups by percentage or minimum rules.
+  </Step>
+</Steps>
+
+## Controlling where jobs run
+
+By default, a job is submitted to the default queue. The name of this queue is available in the setting `DEFAULT_EXECUTION_QUEUE_NAME`. Administrative tasks (such as project updates) run in the control plane queue (`DEFAULT_CONTROL_PLANE_QUEUE_NAME`).
+
+To route a job to a specific instance group, assign instance groups to the relevant resources. Ascender uses the following order of preference when selecting a group:
+
+1. **Job Template** — instance groups assigned here are tried first.
+2. **Inventory** — used if the Job Template's groups are all at capacity.
+3. **Organization** (via Inventory) — used if both Job Template and Inventory groups are at capacity.
+
+If instance groups are assigned to any of these three resources, the job is no longer eligible for the default queue. It will wait in `pending` state until capacity becomes available in one of the assigned groups.
+
+<Note>
+  The global `tower` group can be explicitly assigned to a resource just like any custom group. This lets you specify a preferred group on a job template while still allowing fallback to any available instance if the preferred group is at capacity.
+</Note>
+
+## Enabling and disabling instances
+
+Each `Instance` has a boolean `enabled` property. When set to `false`:
+
+- No new jobs are assigned to that instance.
+- Jobs already running on that instance are allowed to finish.
+
+This allows you to take an instance temporarily offline for maintenance without interrupting in-flight work.
+
+```text
+PATCH /api/v2/instances/X/
+```
+
+```json
+{
+    "enabled": false
+}
+```
+
+## Monitoring instance groups
+
+A summary of all instance groups and their current membership is available at:
+
+```text
+GET /api/v2/instance_groups/
+GET /api/v2/ping
+```
+
+`/api/v2/ping` provides a cluster-wide snapshot including the last heartbeat time of every node and which instance groups each belongs to. `/api/v2/instance_groups/` provides more detailed per-group information, including active job counts and instance membership.

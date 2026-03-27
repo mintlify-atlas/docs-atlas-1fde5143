@@ -1,0 +1,363 @@
+---
+title: "Job Templates API"
+description: "Create, read, update, delete, and launch job templates via the Ascender REST API."
+keywords: ["job templates", "api", "launch", "playbook", "ansible"]
+---
+
+Job templates are reusable definitions for running an Ansible playbook against an inventory with a given set of credentials and options. Every job run in Ascender originates from a job template.
+
+## Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/api/v2/job_templates/` | List all job templates |
+| `POST` | `/api/v2/job_templates/` | Create a job template |
+| `GET` | `/api/v2/job_templates/{id}/` | Retrieve a job template |
+| `PATCH` | `/api/v2/job_templates/{id}/` | Partially update a job template |
+| `PUT` | `/api/v2/job_templates/{id}/` | Replace a job template |
+| `DELETE` | `/api/v2/job_templates/{id}/` | Delete a job template |
+| `POST` | `/api/v2/job_templates/{id}/launch/` | Launch a job |
+| `GET` | `/api/v2/job_templates/{id}/jobs/` | List jobs spawned from this template |
+| `GET/POST` | `/api/v2/job_templates/{id}/schedules/` | Manage schedules for this template |
+| `GET/POST/DELETE` | `/api/v2/job_templates/{id}/survey_spec/` | Manage the survey specification |
+| `GET/POST` | `/api/v2/job_templates/{id}/credentials/` | Manage attached credentials |
+| `GET/POST` | `/api/v2/job_templates/{id}/labels/` | Manage labels |
+| `GET/POST` | `/api/v2/job_templates/{id}/notification_templates_started/` | Notifications on job start |
+| `GET/POST` | `/api/v2/job_templates/{id}/notification_templates_success/` | Notifications on job success |
+| `GET/POST` | `/api/v2/job_templates/{id}/notification_templates_error/` | Notifications on job failure |
+| `GET/POST` | `/api/v2/job_templates/{id}/instance_groups/` | Manage instance groups |
+| `GET` | `/api/v2/job_templates/{id}/access_list/` | View access control list |
+| `GET` | `/api/v2/job_templates/{id}/object_roles/` | View object roles |
+| `POST` | `/api/v2/job_templates/{id}/copy/` | Copy a job template |
+| `GET/POST` | `/api/v2/job_templates/{id}/callback/` | Provisioning callback |
+| `GET` | `/api/v2/job_templates/{id}/slice_workflow_jobs/` | List slice workflow jobs |
+
+## Request fields
+
+### Create or update
+
+<ParamField body="name" type="string" required>
+  Name of the job template. Must be unique within the organization.
+</ParamField>
+
+<ParamField body="description" type="string" default='""'>
+  Optional description.
+</ParamField>
+
+<ParamField body="job_type" type="string" default='"run"'>
+  Type of job to run. One of `run` or `check`.
+</ParamField>
+
+<ParamField body="inventory" type="integer">
+  ID of the inventory to use. Can be omitted if `ask_inventory_on_launch` is `true`.
+</ParamField>
+
+<ParamField body="project" type="integer" required>
+  ID of the project that contains the playbook.
+</ParamField>
+
+<ParamField body="playbook" type="string" required>
+  Relative path to the playbook file within the project, for example `site.yml`.
+</ParamField>
+
+<ParamField body="scm_branch" type="string" default='""'>
+  Override the project's default branch/tag/commit. Only valid when the project has `allow_override` set to `true`.
+</ParamField>
+
+<ParamField body="forks" type="integer" default="0">
+  Number of parallel processes to use. `0` uses the Ansible default.
+</ParamField>
+
+<ParamField body="limit" type="string" default='""'>
+  Host pattern to further constrain the list of hosts managed by the playbook.
+</ParamField>
+
+<ParamField body="verbosity" type="integer" default="0">
+  Output verbosity. `0` = Normal, `1` = Verbose, `2` = More Verbose, `3` = Debug, `4` = Connection Debug, `5` = WinRM Debug.
+</ParamField>
+
+<ParamField body="extra_vars" type="string" default='""'>
+  Extra variables to pass to the playbook. Accepts YAML or JSON.
+</ParamField>
+
+<ParamField body="job_tags" type="string" default='""'>
+  Comma-separated list of Ansible tags to run.
+</ParamField>
+
+<ParamField body="skip_tags" type="string" default='""'>
+  Comma-separated list of Ansible tags to skip.
+</ParamField>
+
+<ParamField body="start_at_task" type="string" default='""'>
+  Start execution at this task name.
+</ParamField>
+
+<ParamField body="timeout" type="integer" default="0">
+  Maximum runtime in seconds before the job is cancelled. `0` means no timeout.
+</ParamField>
+
+<ParamField body="use_fact_cache" type="boolean" default="false">
+  When enabled, Ascender acts as an Ansible fact cache, persisting facts to the database after each run.
+</ParamField>
+
+<ParamField body="diff_mode" type="boolean" default="false">
+  Show file differences when templated files change on a host.
+</ParamField>
+
+<ParamField body="become_enabled" type="boolean" default="false">
+  Enable privilege escalation for all tasks in the playbook.
+</ParamField>
+
+<ParamField body="allow_simultaneous" type="boolean" default="false">
+  Allow multiple simultaneous jobs to run from this template.
+</ParamField>
+
+<ParamField body="job_slice_count" type="integer" default="1">
+  Split the job into this many slices. Values greater than `1` cause the template to launch a workflow job that coordinates the slices.
+</ParamField>
+
+<ParamField body="prevent_instance_group_fallback" type="boolean" default="false">
+  When `true`, the job will not fall back to organization or inventory instance groups if the template's instance groups are unavailable.
+</ParamField>
+
+<ParamField body="host_config_key" type="string" default='""'>
+  Random string used to authenticate provisioning callback requests.
+</ParamField>
+
+<ParamField body="ask_inventory_on_launch" type="boolean" default="false">
+  Prompt for inventory at launch time.
+</ParamField>
+
+<ParamField body="ask_credential_on_launch" type="boolean" default="false">
+  Prompt for credentials at launch time.
+</ParamField>
+
+<ParamField body="ask_job_type_on_launch" type="boolean" default="false">
+  Prompt for job type at launch time.
+</ParamField>
+
+<ParamField body="ask_verbosity_on_launch" type="boolean" default="false">
+  Prompt for verbosity at launch time.
+</ParamField>
+
+<ParamField body="ask_limit_on_launch" type="boolean" default="false">
+  Prompt for host limit at launch time.
+</ParamField>
+
+<ParamField body="ask_tags_on_launch" type="boolean" default="false">
+  Prompt for job tags at launch time.
+</ParamField>
+
+<ParamField body="ask_skip_tags_on_launch" type="boolean" default="false">
+  Prompt for skip tags at launch time.
+</ParamField>
+
+<ParamField body="ask_diff_mode_on_launch" type="boolean" default="false">
+  Prompt for diff mode at launch time.
+</ParamField>
+
+<ParamField body="ask_variables_on_launch" type="boolean" default="false">
+  Prompt for extra variables at launch time.
+</ParamField>
+
+<ParamField body="ask_scm_branch_on_launch" type="boolean" default="false">
+  Prompt for SCM branch at launch time.
+</ParamField>
+
+<ParamField body="ask_forks_on_launch" type="boolean" default="false">
+  Prompt for forks at launch time.
+</ParamField>
+
+<ParamField body="ask_timeout_on_launch" type="boolean" default="false">
+  Prompt for timeout at launch time.
+</ParamField>
+
+<ParamField body="ask_instance_groups_on_launch" type="boolean" default="false">
+  Prompt for instance groups at launch time.
+</ParamField>
+
+<ParamField body="ask_execution_environment_on_launch" type="boolean" default="false">
+  Prompt for execution environment at launch time.
+</ParamField>
+
+<ParamField body="ask_job_slice_count_on_launch" type="boolean" default="false">
+  Prompt for job slice count at launch time.
+</ParamField>
+
+<ParamField body="survey_enabled" type="boolean" default="false">
+  Enable survey prompts defined in `survey_spec` before launching.
+</ParamField>
+
+<ParamField body="execution_environment" type="integer">
+  ID of the execution environment container image to use.
+</ParamField>
+
+<ParamField body="organization" type="integer">
+  ID of the organization that owns this template.
+</ParamField>
+
+## Response fields
+
+<ResponseField name="id" type="integer" required>
+  Unique identifier for the job template.
+</ResponseField>
+
+<ResponseField name="type" type="string">
+  Resource type. Always `job_template`.
+</ResponseField>
+
+<ResponseField name="url" type="string">
+  Canonical URL for this resource, for example `/api/v2/job_templates/1/`.
+</ResponseField>
+
+<ResponseField name="created" type="string">
+  ISO 8601 timestamp of when the resource was created.
+</ResponseField>
+
+<ResponseField name="modified" type="string">
+  ISO 8601 timestamp of the last modification.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Name of the job template.
+</ResponseField>
+
+<ResponseField name="description" type="string">
+  Description of the job template.
+</ResponseField>
+
+<ResponseField name="job_type" type="string">
+  `run` or `check`.
+</ResponseField>
+
+<ResponseField name="inventory" type="integer">
+  ID of the associated inventory.
+</ResponseField>
+
+<ResponseField name="project" type="integer">
+  ID of the associated project.
+</ResponseField>
+
+<ResponseField name="playbook" type="string">
+  Path to the playbook file.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  Last known status. One of `new`, `pending`, `waiting`, `running`, `successful`, `failed`, `error`, `canceled`, `never updated`.
+</ResponseField>
+
+<ResponseField name="last_job_run" type="string">
+  ISO 8601 timestamp of the most recent job run, or `null`.
+</ResponseField>
+
+<ResponseField name="last_job_failed" type="boolean">
+  Whether the most recent job run failed.
+</ResponseField>
+
+<ResponseField name="next_job_run" type="string">
+  ISO 8601 timestamp of the next scheduled run, or `null`.
+</ResponseField>
+
+<ResponseField name="related" type="object">
+  <Expandable title="properties">
+    <ResponseField name="launch" type="string">URL to the launch sub-resource.</ResponseField>
+    <ResponseField name="jobs" type="string">URL to list jobs run from this template.</ResponseField>
+    <ResponseField name="schedules" type="string">URL to manage schedules.</ResponseField>
+    <ResponseField name="credentials" type="string">URL to manage credentials.</ResponseField>
+    <ResponseField name="survey_spec" type="string">URL to the survey specification.</ResponseField>
+    <ResponseField name="notification_templates_started" type="string">URL to notifications triggered on job start.</ResponseField>
+    <ResponseField name="notification_templates_success" type="string">URL to notifications triggered on job success.</ResponseField>
+    <ResponseField name="notification_templates_error" type="string">URL to notifications triggered on job failure.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+## Examples
+
+### Create a job template
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/job_templates/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Deploy Web App",
+    "job_type": "run",
+    "inventory": 1,
+    "project": 3,
+    "playbook": "deploy.yml",
+    "extra_vars": "{\"env\": \"production\"}",
+    "ask_limit_on_launch": true
+  }'
+```
+
+```json response
+{
+  "id": 42,
+  "type": "job_template",
+  "url": "/api/v2/job_templates/42/",
+  "created": "2024-03-01T10:00:00.000000Z",
+  "modified": "2024-03-01T10:00:00.000000Z",
+  "name": "Deploy Web App",
+  "description": "",
+  "job_type": "run",
+  "inventory": 1,
+  "project": 3,
+  "playbook": "deploy.yml",
+  "status": "never updated",
+  "last_job_run": null,
+  "last_job_failed": false,
+  "next_job_run": null
+}
+```
+
+</CodeGroup>
+
+### Launch a job
+
+Send a `POST` to `/api/v2/job_templates/{id}/launch/`. Any `ask_*_on_launch` fields set to `true` on the template can be overridden here.
+
+<CodeGroup>
+
+```bash curl
+curl -s -X POST https://ascender.example.com/api/v2/job_templates/42/launch/ \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "limit": "webservers",
+    "extra_vars": {"env": "production", "version": "1.2.3"}
+  }'
+```
+
+```json response
+{
+  "job": 101,
+  "ignored_fields": {},
+  "id": 101,
+  "type": "job",
+  "url": "/api/v2/jobs/101/",
+  "status": "pending",
+  "playbook": "deploy.yml"
+}
+```
+
+</CodeGroup>
+
+### List job templates
+
+```bash curl
+curl -s https://ascender.example.com/api/v2/job_templates/ \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+### Delete a job template
+
+```bash curl
+curl -s -X DELETE https://ascender.example.com/api/v2/job_templates/42/ \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+<Note>
+  Deleting a job template does not delete the jobs that were already run from it.
+</Note>

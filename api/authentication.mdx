@@ -1,0 +1,303 @@
+---
+title: "API Authentication"
+description: How to authenticate with the Ascender REST API using tokens, session auth, or basic auth
+---
+
+Ascender supports three authentication methods for API access. OAuth2 bearer tokens are recommended for programmatic API use. Session authentication is used by the browser UI. Basic authentication works for quick testing.
+
+<Columns cols={3}>
+  <Card title="OAuth2 tokens" icon="ticket" href="#oauth2-bearer-tokens">
+    Recommended for scripts, CI/CD, and integrations. Supports read and write scopes.
+  </Card>
+  <Card title="Basic auth" icon="lock" href="#basic-authentication">
+    Quick testing with username and password. Not recommended for production automation.
+  </Card>
+  <Card title="Session auth" icon="globe" href="#session-authentication">
+    Used by the browser UI. Cookie-based with CSRF protection.
+  </Card>
+</Columns>
+
+---
+
+## OAuth2 bearer tokens
+
+OAuth2 is the recommended authentication method for API access. A token is issued once and then passed with every request as an `Authorization: Bearer` header.
+
+Tokens can be either **personal access tokens** (not linked to an application) or **application tokens** (associated with an OAuth2 application registration).
+
+### Scopes
+
+Token scope controls the maximum permission level granted to the token, on top of the user's existing RBAC permissions:
+
+| Scope | Behavior |
+|-------|----------|
+| `read` | The token grants only read access, even if the user has write permissions via RBAC. |
+| `write` | The token grants full RBAC permissions for the authenticated user. `write` implies `read`. |
+
+For example, a user who is an admin of a job template but authenticates with a `read`-scoped token can view the template but cannot launch, edit, or delete it.
+
+### Creating a personal access token
+
+A personal access token (PAT) is the simplest token type — it is not linked to any application.
+
+<Steps>
+  <Step title="POST to the tokens endpoint">
+    Send a POST request to `/api/v2/tokens/` with `application` set to `null`:
+
+    ```bash
+    curl -u admin:password \
+      -H "Content-Type: application/json" \
+      -X POST \
+      -d '{"description": "My access token", "application": null, "scope": "write"}' \
+      https://{host}/api/v2/tokens/
+    ```
+  </Step>
+  <Step title="Save the token value">
+    The response includes the token value. **This value is only shown once** — copy it immediately.
+
+    ```json
+    {
+      "id": 4,
+      "token": "kqHqxfpHGRRBXLNCOXxT5Zt3tpJogn",
+      "refresh_token": "DqOrmz8bx3srlHkZNKmDpqA86bnQkT",
+      "scope": "write",
+      "expires": "2019-02-24T00:39:32.618279Z",
+      "application": null
+    }
+    ```
+  </Step>
+  <Step title="Use the token in requests">
+    Pass the token in the `Authorization` header for all subsequent API calls:
+
+    ```bash
+    curl -H "Authorization: Bearer kqHqxfpHGRRBXLNCOXxT5Zt3tpJogn" \
+      https://{host}/api/v2/credentials/
+    ```
+  </Step>
+</Steps>
+
+### Creating an application token
+
+For service accounts and integrations, create an OAuth2 application first, then issue tokens linked to it.
+
+<Steps>
+  <Step title="Create an OAuth2 application">
+    POST to `/api/v2/applications/` to register an application. The `organization` field is required:
+
+    ```bash
+    curl -u admin:password \
+      -H "Content-Type: application/json" \
+      -X POST \
+      -d '{
+        "name": "CI Integration",
+        "description": "Token issuer for CI/CD pipelines",
+        "client_type": "confidential",
+        "redirect_uris": "",
+        "authorization_grant_type": "password",
+        "skip_authorization": false,
+        "organization": 1
+      }' \
+      https://{host}/api/v2/applications/
+    ```
+
+    The response includes a `client_id` and `client_secret`. These are immutable after creation.
+  </Step>
+  <Step title="Issue a token for the application">
+    POST to `/api/v2/tokens/` referencing the application ID:
+
+    ```bash
+    curl -u admin:password \
+      -H "Content-Type: application/json" \
+      -X POST \
+      -d '{
+        "description": "CI pipeline token",
+        "application": 1,
+        "scope": "write"
+      }' \
+      https://{host}/api/v2/tokens/
+    ```
+  </Step>
+  <Step title="Use the token in requests">
+    ```bash
+    curl -H "Authorization: Bearer {token}" \
+      https://{host}/api/v2/job_templates/
+    ```
+  </Step>
+</Steps>
+
+### Using the OAuth2 token endpoint
+
+For the `password` grant type, tokens can also be obtained directly from the `/api/o/token/` endpoint using client credentials:
+
+```bash
+curl -X POST \
+  -d "grant_type=password&username={username}&password={password}&scope=write" \
+  -u "{client_id}:{client_secret}" \
+  https://{host}/api/o/token/
+```
+
+A successful response:
+
+```json
+{
+  "access_token": "9epHOqHhnXUcgYK8QanOmUQPSgX92g",
+  "token_type": "Bearer",
+  "expires_in": 315360000000,
+  "refresh_token": "jMRX6QvzOTf046KHee3TU5mT3nyXsz",
+  "scope": "write"
+}
+```
+
+<Note>
+The `/api/o/` endpoints only work with application tokens. They cannot be used to issue or refresh personal access tokens.
+</Note>
+
+### Refreshing a token
+
+Use the `/api/o/token/` endpoint with `grant_type=refresh_token`:
+
+```bash
+curl -X POST \
+  -d "grant_type=refresh_token&refresh_token={refresh_token}" \
+  -u "{client_id}:{client_secret}" \
+  https://{host}/api/o/token/
+```
+
+The old token is deleted and a new token with the same scope is returned. The refresh token value also changes.
+
+### Revoking a token
+
+<CodeGroup>
+
+```bash Delete by primary key
+curl -u admin:password \
+  -X DELETE \
+  https://{host}/api/v2/tokens/{id}/
+```
+
+```bash Delete using bearer token
+curl -H "Authorization: Bearer {token}" \
+  -X DELETE \
+  https://{host}/api/v2/tokens/{id}/
+```
+
+```bash Revoke via OAuth2 endpoint
+curl -X POST \
+  -d "token={token_value}" \
+  -u "{client_id}:{client_secret}" \
+  https://{host}/api/o/revoke_token/
+```
+
+</CodeGroup>
+
+A `204 No Content` (DELETE) or `200 OK` (revoke endpoint) response confirms the token has been removed.
+
+---
+
+## Basic authentication
+
+Basic authentication passes credentials as a Base64-encoded `username:password` string in the `Authorization` header. Use the `-u` flag with `curl`:
+
+```bash
+curl -u admin:password \
+  https://{host}/api/v2/ping/
+```
+
+<Warning>
+Basic authentication is suitable for quick testing and initial setup. For any production automation or scripting, use OAuth2 tokens instead.
+</Warning>
+
+---
+
+## Session authentication
+
+Session authentication is used by the browser UI. It sets a short-lived `awx_sessionid` cookie after a successful login. The session cookie does not expose user credentials — it maps to session data stored server-side.
+
+### Logging in
+
+POST to `/api/login/` with form-encoded data:
+
+```bash
+curl -c cookies.txt \
+  -d "username=admin&password=yourpassword&next=/api/&csrfmiddlewaretoken={csrf_token}" \
+  https://{host}/api/login/
+```
+
+A successful login returns HTTP `302` and sets the session cookie:
+
+```
+Set-Cookie: awx_sessionid=lwan8l5ynhrqvps280rg5upp7n3yp6ds; expires=...; httponly; Max-Age=1209600; Path=/
+```
+
+### Using the session
+
+Include the session cookie in subsequent requests:
+
+```bash
+curl -b cookies.txt \
+  https://{host}/api/v2/me/
+```
+
+### Logging out
+
+POST to `/api/logout/` to invalidate the session:
+
+```bash
+curl -b cookies.txt -X POST https://{host}/api/logout/
+```
+
+The server invalidates the session and instructs the client to delete the cookie.
+
+<Note>
+Session duration is configurable via `SESSION_COOKIE_AGE` (default: two weeks). The maximum number of concurrent sessions per user is configurable via `SESSIONS_PER_USER`. When a user's password is changed, all of their sessions are immediately invalidated.
+</Note>
+
+---
+
+## Comparing authentication methods
+
+<CodeGroup>
+
+```bash OAuth2 bearer token
+curl -H "Authorization: Bearer {token}" \
+  https://{host}/api/v2/job_templates/
+```
+
+```bash Basic auth
+curl -u admin:password \
+  https://{host}/api/v2/job_templates/
+```
+
+```bash Session cookie
+curl -b "awx_sessionid={session_id}" \
+  https://{host}/api/v2/job_templates/
+```
+
+</CodeGroup>
+
+---
+
+## RBAC and token permissions
+
+All authentication methods are subject to Ascender's role-based access control (RBAC). Tokens additionally enforce their scope on top of RBAC:
+
+- A `read`-scoped token restricts the authenticated user to read-only access, regardless of their RBAC role.
+- A `write`-scoped token allows the full permissions granted by RBAC.
+- A user can only create a token for an application they have permission to view.
+- Organization admins can view and manage tokens belonging to users in their organization.
+- System administrators can view and manage all tokens in the system.
+
+## Token management endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/v2/tokens/` | `GET` | List all tokens accessible to the current user |
+| `/api/v2/tokens/` | `POST` | Create a new token |
+| `/api/v2/tokens/{id}/` | `GET` | Retrieve a token by ID |
+| `/api/v2/tokens/{id}/` | `DELETE` | Revoke a token by ID |
+| `/api/v2/applications/` | `GET` | List OAuth2 applications |
+| `/api/v2/applications/` | `POST` | Register a new OAuth2 application |
+| `/api/v2/applications/{id}/` | `GET` | Retrieve an application by ID |
+| `/api/v2/applications/{id}/tokens/` | `GET` | List tokens associated with an application |
+| `/api/o/token/` | `POST` | Obtain or refresh an application token |
+| `/api/o/revoke_token/` | `POST` | Revoke an application token by value |

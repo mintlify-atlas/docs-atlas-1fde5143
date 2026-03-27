@@ -1,0 +1,149 @@
+---
+title: "Job Templates"
+description: Define and launch Ansible playbook runs with reusable templates
+---
+
+A Job Template is a definition and set of parameters for running `ansible-playbook`. It stores metadata about a given playbook run — inventory, project, credentials, and runtime options — so the same configuration can be reused, scheduled, or launched on demand.
+
+When Ascender launches a job template, it composes an actual `ansible-playbook` command and spawns it in a pseudoterminal on one of the servers or containers that make up the Ascender installation. The return code, stdout, and stderr of the process are recorded in the Ascender database.
+
+## Key fields
+
+<AccordionGroup>
+  <Accordion title="Core fields">
+    | Field | Description |
+    |---|---|
+    | `name` | Unique identifier for the template within its organization |
+    | `job_type` | `run` (default), `check` (dry-run), or `scan` |
+    | `inventory` | The inventory to run the playbook against |
+    | `project` | The project that contains the playbook |
+    | `playbook` | The `.yml` file path, relative to the project root |
+    | `credentials` | One or more credentials to attach (SSH, Vault, cloud, etc.) |
+    | `limit` | Pattern to restrict which hosts the playbook targets |
+    | `forks` | Number of parallel processes Ansible uses |
+    | `verbosity` | Output verbosity level (0–5) |
+    | `extra_vars` | Additional variables passed to `ansible-playbook` |
+    | `job_tags` | Only run plays and tasks with these tags |
+    | `skip_tags` | Skip plays and tasks with these tags |
+    | `scm_branch` | Override the project's default branch (only if project allows overrides) |
+    | `timeout` | Seconds before the task is canceled (0 = no limit) |
+    | `diff_mode` | Show textual changes made to templated files in stdout |
+    | `become_enabled` | Enable privilege escalation for the playbook |
+    | `allow_simultaneous` | Allow multiple concurrent runs of this template |
+    | `use_fact_cache` | Enable Ascender's fact caching for this template |
+    | `job_slice_count` | Number of slices to split the job into at runtime |
+  </Accordion>
+
+  <Accordion title="Ask-on-launch fields">
+    Setting any of these to `true` allows callers to override the template default at launch time via the UI prompt or in the API launch payload.
+
+    | Field | Overrides |
+    |---|---|
+    | `ask_inventory_on_launch` | `inventory` |
+    | `ask_credential_on_launch` | `credentials` |
+    | `ask_variables_on_launch` | `extra_vars` |
+    | `ask_job_type_on_launch` | `job_type` |
+    | `ask_limit_on_launch` | `limit` |
+    | `ask_verbosity_on_launch` | `verbosity` |
+    | `ask_tags_on_launch` | `job_tags` |
+    | `ask_skip_tags_on_launch` | `skip_tags` |
+    | `ask_diff_mode_on_launch` | `diff_mode` |
+    | `ask_execution_environment_on_launch` | `execution_environment` |
+    | `ask_forks_on_launch` | `forks` |
+    | `ask_timeout_on_launch` | `timeout` |
+    | `ask_job_slice_count_on_launch` | `job_slice_count` |
+    | `ask_instance_groups_on_launch` | `instance_groups` |
+  </Accordion>
+</AccordionGroup>
+
+## Survey specifications
+
+Surveys let you prompt users for input at launch time with a structured form, rather than requiring them to know the names of `extra_vars`. Enable surveys by setting `survey_enabled: true` and defining a `survey_spec`.
+
+Each survey question specifies:
+
+- A **question name** (the variable name injected into the playbook)
+- A **question description** shown to the user
+- A **type**: `text`, `textarea`, `password`, `integer`, `float`, or `multiplechoice`
+- Optional **min/max** for numeric types and `required` flag
+
+<Note>
+Survey answers are merged into `extra_vars`. If `ask_variables_on_launch` is not `true`, survey variables still apply but the caller cannot freely override `extra_vars`.
+</Note>
+
+## Launching a job template
+
+<Steps>
+  <Step title="Via the UI">
+    Navigate to **Templates**, find the template in the list, and click the rocket icon. If any `ask_*` fields are enabled, the launch dialog prompts for overrides before starting the job.
+  </Step>
+
+  <Step title="Via the API">
+    Send a `POST` request to the launch endpoint. Include any prompted overrides in the request body.
+
+    ```bash
+    curl -sX POST https://ascender.example.com/api/v2/job_templates/42/launch/ \
+      -H "Authorization: Bearer <token>" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "extra_vars": {"deploy_env": "staging"},
+        "limit": "webservers"
+      }'
+    ```
+
+    The response includes the new job's `id` and a `job` URL you can poll for status.
+
+    ```json
+    {
+      "job": 1234,
+      "ignored_fields": {},
+      "id": 1234,
+      "type": "job",
+      "url": "/api/v2/jobs/1234/",
+      "status": "pending"
+    }
+    ```
+  </Step>
+</Steps>
+
+## Viewing job output (live streaming)
+
+Ascender applies a custom Ansible callback plugin to every `ansible-playbook` process it spawns. This plugin captures Ansible events and persists them to the database as they occur. The job detail view in the UI renders these events in real time, so you can watch task-by-task output as the playbook runs.
+
+You can also stream events from the API:
+
+```bash
+curl -s https://ascender.example.com/api/v2/jobs/1234/job_events/ \
+  -H "Authorization: Bearer <token>"
+```
+
+## Fact caching
+
+When `use_fact_cache` is enabled on a job template, Ascender acts as an Ansible Fact Cache Plugin using the `jsonfile` cache backend:
+
+1. After `ansible-playbook` completes, Ascender reads the entire `jsonfile` cache and persists it to the database.
+2. On subsequent runs of the same template, the saved cache is restored to the local file system before `ansible-playbook` starts, so facts gathered in previous runs are immediately available.
+
+This avoids re-running `gather_facts` on every job and allows fact data to accumulate across runs.
+
+<Tip>
+Fact caching is most useful when combined with a schedule or when multiple job templates operate on the same inventory.
+</Tip>
+
+## Multi-credential assignment
+
+A single job template can have multiple credentials attached, as long as each credential is of a unique type. For example, you can combine one SSH (Machine) credential, one Vault credential, and one AWS credential on the same template.
+
+```bash
+# List credentials attached to a template
+curl -s https://ascender.example.com/api/v2/job_templates/42/credentials/ \
+  -H "Authorization: Bearer <token>"
+
+# Attach an additional credential
+curl -sX POST https://ascender.example.com/api/v2/job_templates/42/credentials/ \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"id": 7, "associate": true}'
+```
+
+You cannot attach two credentials of the same type (for example, two AWS credentials) to the same template.

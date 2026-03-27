@@ -1,0 +1,376 @@
+---
+title: "Authentication"
+description: "Configure how users log in to Ascender using local accounts, OAuth2 providers, LDAP, SAML, and more."
+---
+
+Ascender supports several authentication methods. By default, users log in with a local username and password stored in Ascender's own database. You can also configure external providers so users authenticate through OAuth2 social providers, LDAP, RADIUS, TACACS+, or SAML.
+
+## Local authentication
+
+Local authentication is enabled by default. Users are created in Ascender with a username and password, and log in through the standard login form.
+
+To create a local user, go to **Access → Users** and click **Create user**. You can set a password directly on the user record.
+
+## Social OAuth2 providers
+
+These providers replace the Ascender login form with an OAuth2 redirect flow. Users click a provider button on the login page and authenticate through that provider's own UI.
+
+Supported providers:
+
+<CardGroup cols={2}>
+  <Card title="Google OAuth2" icon="google">
+    Authenticate with a Google account
+  </Card>
+  <Card title="GitHub OAuth2" icon="github">
+    Authenticate with a GitHub user account
+  </Card>
+  <Card title="GitHub Organization OAuth2" icon="github">
+    Restrict login to members of a specific GitHub organization
+  </Card>
+  <Card title="GitHub Team OAuth2" icon="github">
+    Restrict login to members of a specific GitHub team
+  </Card>
+  <Card title="GitHub Enterprise OAuth2" icon="github">
+    Authenticate with a GitHub Enterprise instance
+  </Card>
+  <Card title="GitHub Enterprise Organization OAuth2" icon="github">
+    Restrict login to members of a GitHub Enterprise organization
+  </Card>
+  <Card title="GitHub Enterprise Team OAuth2" icon="github">
+    Restrict login to members of a GitHub Enterprise team
+  </Card>
+  <Card title="Microsoft Azure AD" icon="microsoft">
+    Authenticate with a Microsoft Azure Active Directory account
+  </Card>
+</CardGroup>
+
+Configure social providers under **Settings → Authentication** in the Ascender UI. Each provider requires credentials (client ID and client secret) obtained from the provider's developer console.
+
+## Enterprise authentication
+
+Enterprise authentication methods use the standard username/password login form, but validate credentials against an external backend instead of Ascender's local database.
+
+When enterprise backends are enabled, Ascender tries each enabled method in the following order before falling back to local authentication:
+
+1. LDAP
+2. RADIUS
+3. TACACS+
+4. SAML
+
+If the same credentials are valid in multiple enabled backends, Ascender uses the first match and skips the rest.
+
+### Enterprise user rules
+
+Users authenticated through RADIUS, TACACS+, or SAML are treated as **enterprise users**. The following rules apply:
+
+- Enterprise users are created automatically on their first successful login from the remote backend.
+- An enterprise user cannot be created if a local user with the same username already exists in Ascender.
+- Enterprise users cannot have a password set in Ascender while enterprise backends are enabled.
+- If all enterprise backends are disabled, an enterprise user can be converted to a local user by setting a password on their account. This conversion is irreversible — the user will no longer be treated as an enterprise user.
+
+<Warning>
+  Converting an enterprise user to a local user is permanent. Once converted, the user can no longer authenticate through the enterprise backend even if it is re-enabled.
+</Warning>
+
+### LDAP
+
+LDAP authenticates users against a directory service such as Active Directory or FreeIPA.
+
+Configure LDAP under **Settings → Authentication → LDAP**. Ascender supports up to six LDAP servers. The default configuration fields use the prefix `AUTH_LDAP_`; additional servers use `AUTH_LDAP_<n>_` (for example, `AUTH_LDAP_2_SERVER_URI`).
+
+Key configuration fields:
+
+| Field | Description |
+|-------|-------------|
+| **LDAP Server URI** | Connection URI, e.g. `ldaps://192.168.1.10:636` |
+| **LDAP Bind DN** | The DN used to bind to the directory, e.g. `uid=awx-bind,cn=sysaccounts,cn=etc,dc=example,dc=com` |
+| **LDAP Bind Password** | Password for the bind account |
+| **LDAP User DN Template** | Template for constructing user DNs, e.g. `uid=%(user)s,cn=users,cn=accounts,dc=example,dc=com` |
+| **LDAP Group Type** | Group membership type, e.g. `NestedMemberDNGroupType` |
+| **LDAP Group Search** | Search base, scope, and filter for groups |
+| **LDAP User Attribute Map** | Map LDAP attributes to Ascender user fields |
+| **LDAP User Flags By Group** | Grant system-level flags (like `is_superuser`) based on group membership |
+| **LDAP Organization Map** | Map LDAP groups to Ascender organizations and admin roles |
+
+**Example FreeIPA configuration:**
+
+```json
+// LDAP User Attribute Map
+{
+  "first_name": "givenName",
+  "last_name": "sn",
+  "email": "mail"
+}
+```
+
+```json
+// LDAP User Flags By Group
+{
+  "is_superuser": "cn=admins,cn=groups,cn=accounts,dc=example,dc=com"
+}
+```
+
+```json
+// LDAP Organization Map
+{
+  "MyOrg": {
+    "admins": "cn=org-admins,cn=groups,cn=accounts,dc=example,dc=com",
+    "remove_admins": false
+  }
+}
+```
+
+```json
+// LDAP Group Search
+[
+  "cn=groups,cn=accounts,dc=example,dc=com",
+  "SCOPE_SUBTREE",
+  "(objectClass=groupOfNames)"
+]
+```
+
+### RADIUS
+
+Configure RADIUS under **Settings → Authentication → RADIUS**. Provide the RADIUS server hostname, port, and shared secret.
+
+RADIUS users are enterprise users. See [Enterprise user rules](#enterprise-user-rules) above.
+
+### TACACS+
+
+Configure TACACS+ under **Settings → Authentication → TACACS+**. Provide the TACACS+ server hostname, port, and shared secret.
+
+TACACS+ users are enterprise users. See [Enterprise user rules](#enterprise-user-rules) above.
+
+### SAML
+
+SAML allows Ascender to act as a service provider (SP) and delegate authentication to an identity provider (IdP) such as Okta, OneLogin, or an LDAP-backed IdP.
+
+Configure SAML under **Settings → Authentication → SAML**. Refer to the [Ansible Tower SAML documentation](https://docs.ansible.com/ansible-tower/latest/html/administration/ent_auth.html#saml-authentication-settings) for base configuration.
+
+Ascender exposes three fields that map directly to the underlying `python-saml` library:
+
+| Field | Maps to |
+|-------|---------|
+| `SOCIAL_AUTH_SAML_SP_EXTRA` | `python-saml` `sp` setting |
+| `SOCIAL_AUTH_SAML_SECURITY_CONFIG` | `python-saml` `security` setting |
+| `SOCIAL_AUTH_SAML_EXTRA_DATA` | Additional data passed through the SAML response |
+
+#### Mapping organizations via SAML
+
+Ascender can read organization membership from SAML attributes. Configure this under **Settings → Authentication → SAML → SAML Organization Attribute Mapping**.
+
+If your IdP sends a `member-of` attribute listing organization names:
+
+```json
+{
+  "saml_attr": "member-of",
+  "saml_admin_attr": "administrator-of",
+  "remove": true,
+  "remove_admins": true
+}
+```
+
+- **`saml_attr`** — The SAML attribute containing organization names the user belongs to
+- **`saml_admin_attr`** — The SAML attribute containing organizations the user should admin
+- **`remove`** — If `true`, removes the user from all organizations before applying the SAML list; if `false`, only adds
+- **`remove_admins`** — If `true`, removes the user from all admin roles before applying the SAML list; if `false`, only adds
+
+#### Mapping teams via SAML
+
+Configure team membership under **Settings → Authentication → SAML → SAML Team Attribute Mapping**.
+
+```json
+{
+  "saml_attr": "eduPersonAffiliation",
+  "remove": true,
+  "team_org_map": [
+    {
+      "team": "member",
+      "organization": "Default1"
+    },
+    {
+      "team": "staff",
+      "organization": "Default2"
+    }
+  ]
+}
+```
+
+- **`saml_attr`** — The SAML attribute containing team names
+- **`remove`** — If `true`, removes the user from all teams before applying the SAML list
+- **`team_org_map`** — Maps team names to their parent Ascender organizations (required because the same team name can exist in multiple organizations)
+
+#### Mapping system flags via SAML
+
+Grant **System Administrator** or **System Auditor** status based on SAML roles or attributes:
+
+```json
+{
+  "is_superuser_role": ["awx_admins"],
+  "is_superuser_attr": "is_superuser",
+  "is_superuser_value": ["IT-Superadmin"],
+  "is_system_auditor_role": ["awx_auditors"],
+  "is_system_auditor_attr": "is_system_auditor",
+  "is_system_auditor_value": ["Auditor"]
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `is_superuser_role` | SAML role that grants System Administrator |
+| `is_superuser_attr` | SAML attribute that grants System Administrator |
+| `is_superuser_value` | Required value of the attribute to grant System Administrator |
+| `is_system_auditor_role` | SAML role that grants System Auditor |
+| `is_system_auditor_attr` | SAML attribute that grants System Auditor |
+| `is_system_auditor_value` | Required value of the attribute to grant System Auditor |
+
+When both `role` and `attr` are specified for the same flag, the `attr` setting takes precedence. The flag is granted when:
+
+- A matching role is present and no attribute is configured, **or**
+- The specified attribute is present with the required value (or with no value restriction set)
+
+<Tip>
+  Enable SAML debug logging by setting the log level to **Debug** on the **Settings → Logging** page.
+</Tip>
+
+## OAuth2 tokens for API access
+
+For programmatic access to the Ascender API, use OAuth2 Bearer tokens instead of username/password credentials.
+
+### Creating an application and token
+
+<Steps>
+  <Step title="Create an OAuth2 application">
+    POST to `/api/v2/applications/` to register an API client application:
+
+    ```bash
+    curl -X POST https://<ascender>/api/v2/applications/ \
+      -u admin:password \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "My API Client",
+        "description": "Service account for automation scripts",
+        "client_type": "confidential",
+        "redirect_uris": "",
+        "authorization_grant_type": "password",
+        "skip_authorization": false,
+        "organization": 1
+      }'
+    ```
+
+    Save the `id` from the response — you need it when creating a token.
+  </Step>
+
+  <Step title="Create a token">
+    POST to `/api/v2/tokens/` to issue an access token for that application:
+
+    ```bash
+    curl -X POST https://<ascender>/api/v2/tokens/ \
+      -u admin:password \
+      -H "Content-Type: application/json" \
+      -d '{
+        "description": "My Access Token",
+        "application": 1,
+        "scope": "write"
+      }'
+    ```
+
+    The response includes a `token` field. Copy it — **this value is only shown once**.
+  </Step>
+
+  <Step title="Use the token in requests">
+    Pass the token as a Bearer token in the `Authorization` header:
+
+    ```bash
+    curl -H "Authorization: Bearer <token-value>" \
+      https://<ascender>/api/v2/users/
+    ```
+  </Step>
+</Steps>
+
+### Personal access tokens
+
+You can also create a personal access token (PAT) without linking it to an application. POST to your user's token endpoint:
+
+```bash
+curl -u admin:password \
+  -H "Content-Type: application/json" \
+  -X POST \
+  -d '{"description": "CLI token", "application": null, "scope": "write"}' \
+  https://<ascender>/api/v2/users/1/personal_tokens/
+```
+
+Personal access tokens appear at `/api/v2/tokens/` with `"application": null`.
+
+### Token scope
+
+Tokens have a `scope` of either `read` or `write`:
+
+- **`read`** — The token can only perform read operations, even if the user has write/admin access to a resource via RBAC.
+- **`write`** — The token has the full permissions that RBAC grants to the underlying user. `write` implies `read`.
+
+For example, if a user is an admin on a job template but authenticates with a `read`-scoped token, they can view the template but cannot launch or modify it.
+
+### Revoking a token
+
+Delete a token by its ID:
+
+```bash
+curl -X DELETE https://<ascender>/api/v2/tokens/<token-id>/ \
+  -H "Authorization: Bearer <another-token>"
+```
+
+Or revoke it using the OAuth2 revoke endpoint by providing the token value and the application's client credentials:
+
+```bash
+curl -X POST https://<ascender>/api/o/revoke_token/ \
+  -u "<client_id>:<client_secret>" \
+  -d "token=<token-value>"
+```
+
+A `200 OK` response confirms the token has been deleted.
+
+### Refreshing a token
+
+Tokens can be refreshed using their `refresh_token` value:
+
+```bash
+curl -X POST https://<ascender>/api/o/token/ \
+  -u "<client_id>:<client_secret>" \
+  -d "grant_type=refresh_token&refresh_token=<refresh-token-value>"
+```
+
+The response provides a new `access_token` and `refresh_token`. The old token is deleted.
+
+<Note>
+  The `/api/o/` endpoints work only for application tokens, not for personal access tokens.
+</Note>
+
+### Token management permissions
+
+| User type | Can see/manage |
+|-----------|----------------|
+| System Administrator | All tokens and applications in the system |
+| System Auditor | Read-only access to all tokens and applications |
+| Organization Admin | All tokens belonging to users in their organization |
+| Normal user | Only their own tokens |
+
+## Session-based authentication
+
+When you log in through the Ascender web UI or API browser, Ascender uses session-based authentication. On successful login, the server sets an `awx_sessionid` cookie that identifies the session without exposing any credentials.
+
+Sessions are intended for browser use. Unlike tokens, a session is invalidated automatically when the user's password changes.
+
+### Session configuration
+
+| Setting | Category | Description |
+|---------|----------|-------------|
+| `SESSION_COOKIE_NAME` | authentication | Name of the session cookie. Default: `awx_sessionid` |
+| `SESSION_COOKIE_AGE` | authentication | Session duration in seconds. Default: two weeks |
+| `SESSIONS_PER_USER` | authentication | Maximum number of concurrent sessions per user. When exceeded, the oldest sessions are invalidated |
+
+<Tip>
+  Set `CSRF_COOKIE_SECURE` to `True` in your Ascender configuration to restrict the CSRF cookie to HTTPS connections.
+</Tip>
+
+To log out and invalidate the current session, POST to `/api/logout/` or click **Log Out** in the UI.

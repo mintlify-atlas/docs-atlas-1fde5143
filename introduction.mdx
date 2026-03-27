@@ -1,0 +1,64 @@
+---
+title: "Welcome to Ascender"
+description: "A web-based automation platform providing a UI, REST API, and task engine for orchestrating Ansible playbooks at scale."
+---
+
+Ascender is an enterprise-grade automation platform built on top of [Ansible](https://github.com/ansible/ansible) and based on the upstream [AWX](https://github.com/ansible/awx) project. It gives teams a centralized, collaborative interface for running, scheduling, and auditing Ansible automation — without requiring everyone to have direct CLI access.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Set up your first project and run your first job in minutes
+  </Card>
+  <Card title="Core Concepts" icon="book" href="/concepts">
+    Learn about projects, inventories, credentials, and job templates
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/overview">
+    Explore the full REST API with examples and parameter docs
+  </Card>
+  <Card title="Workflows" icon="diagram-project" href="/features/workflows">
+    Chain jobs into conditional pipelines with visual workflow editor
+  </Card>
+</CardGroup>
+
+## What Ascender provides
+
+Ascender wraps Ansible with a production-ready control plane:
+
+- **Web UI** — Launch jobs, view live output, manage resources, and review audit logs from a browser
+- **REST API** — Automate everything through a consistent JSON API at `/api/v2/`
+- **Task engine** — A distributed dispatcher handles job queuing, execution, and status tracking
+- **RBAC** — Organizations, teams, and per-resource roles let you control who can do what
+- **Execution Environments** — Container-based job isolation keeps your automation reproducible
+
+## Key resources
+
+<CardGroup cols={2}>
+  <Card title="Job Templates" icon="play" href="/features/job-templates">
+    Define and reuse parameterized playbook runs
+  </Card>
+  <Card title="Inventories" icon="server" href="/features/inventories">
+    Manage static and dynamic host lists
+  </Card>
+  <Card title="Credentials" icon="key" href="/features/credentials">
+    Securely store SSH keys, cloud credentials, and Vault passwords
+  </Card>
+  <Card title="Schedules" icon="calendar" href="/operations/scheduling">
+    Run jobs automatically on recurring schedules
+  </Card>
+  <Card title="Notifications" icon="bell" href="/operations/notifications">
+    Get alerts via Slack, email, webhooks, and more
+  </Card>
+  <Card title="Clustering" icon="network-wired" href="/operations/clustering">
+    Scale horizontally with multi-node deployments
+  </Card>
+</CardGroup>
+
+## Installing Ascender
+
+Ascender is deployed on Kubernetes. A dedicated installer supports single-VM deployments using k3s (installed automatically), or managed Kubernetes clusters including AKS, EKS, GKE, RKE2, and OCP.
+
+See the [Ascender Installer repository](https://github.com/ctrliq/ascender-install) for full deployment instructions.
+
+<Note>
+  Ascender requires a Kubernetes environment. The installer handles provisioning k3s automatically for single-VM deployments.
+</Note>
